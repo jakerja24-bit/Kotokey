@@ -1,0 +1,40 @@
+name: Generate KotoKey Signing Key
+
+on:
+  workflow_dispatch:
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate signing key
+        env:
+          KEY_PASSWORD: ${{ secrets.KOTOKEY_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "Missing KOTOKEY_KEY_PASSWORD secret"
+            exit 1
+          fi
+
+          keytool -genkeypair \
+            -keystore kotokey.jks \
+            -alias kotokey \
+            -keyalg RSA \
+            -keysize 3072 \
+            -validity 10000 \
+            -storepass "$KEY_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -dname "CN=KotoKey, OU=Android, O=KotoKey, C=US"
+
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in kotokey.jks \
+            -out kotokey.jks.enc \
+            -pass env:KEY_PASSWORD
+
+      - name: Upload encrypted signing key
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotokey-encrypted-signing-key
+          path: kotokey.jks.enc
+          retention-days: 1
