@@ -27,7 +27,7 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Extract KotoKey
-        run: unzip -q Kotokey-v0.5.3-expanded-beta-source.zip -d src
+        run: unzip -q KotoKey-v0.5.3-expanded-beta-source.zip -d src
 
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
