@@ -1,0 +1,30 @@
+{
+  "_note": "HELD-OUT set. Written and committed before any prompt or rule tuning; never used to tune. References are one natural rendering each (masculine-casual unless a style is given); other natural wordings are also acceptable.",
+  "items": [
+    {"id": "h01", "cat": "everyday", "en": "Just got home. Long day lol, I'm gonna shower and crash.", "ref": "今帰った。長い一日だったわw シャワー浴びて寝るわ。"},
+    {"id": "h02", "cat": "relationship", "style": "romantic", "en": "I keep thinking about our date last weekend. Can't wait to see you again ❤️", "ref": "先週末のデートのこと、ずっと考えちゃう。早くまた会いたいな❤️"},
+    {"id": "h03", "cat": "idiom", "en": "Don't worry, it's not a big deal. We can figure it out together.", "ref": "心配しないで、大したことじゃないよ。一緒に何とかしよう。"},
+    {"id": "h04", "cat": "figurative", "en": "That plan sounds good to me.", "ref": "その計画、いいと思う。"},
+    {"id": "h05", "cat": "slang", "en": "ngl that movie was mid", "ref": "正直、あの映画イマイチだった。"},
+    {"id": "h06", "cat": "typo", "en": "sorry i didnt see you're mesage, my phone was dead", "ref": "ごめん、メッセージ気づかなかった。スマホの充電切れてたんだ。"},
+    {"id": "h07", "cat": "long", "en": "Work has been crazy this week, so I haven't had much time to study. I'm still practicing a little every night though, and I think my reading is getting better.", "ref": "今週は仕事がめちゃくちゃ忙しくて、あんまり勉強する時間がなかった。でも毎晩ちょっとずつ練習してるし、読むのは上手くなってきてると思う。"},
+    {"id": "h08", "cat": "humor", "en": "My cat knocked my coffee over again 😂 she clearly hates me", "ref": "また猫にコーヒーこぼされた😂 絶対俺のこと嫌いだわ"},
+    {"id": "h09", "cat": "question", "en": "What do you want to eat tonight? I'm down for anything.", "ref": "今夜何食べたい？俺は何でもいいよ。"},
+    {"id": "h10", "cat": "incomplete", "en": "running late, there in 10", "ref": "遅れてる、10分で着く。"},
+    {"id": "h11", "cat": "idiom", "en": "I'm on the fence about buying it. It's a bit pricey.", "ref": "買うかどうか迷ってる。ちょっと高いんだよね。"},
+    {"id": "h12", "cat": "affection", "style": "romantic", "en": "Thank you for always being there for me. You mean a lot to me.", "ref": "いつもそばにいてくれてありがとう。君は僕にとってすごく大切な人だよ。"},
+    {"id": "h13", "cat": "polite", "style": "polite", "en": "Thanks for your help yesterday. Let me know if there's anything I can do for you.", "ref": "昨日は手伝ってくれてありがとうございました。何かできることがあれば言ってくださいね。"},
+    {"id": "h14", "cat": "formal", "style": "formal", "en": "I apologize for the late reply. I will send the documents by tomorrow.", "ref": "ご返信が遅くなり、申し訳ございません。明日までに書類をお送りいたします。"},
+    {"id": "h15", "cat": "figurative", "en": "I'm dead tired, my brain isn't working anymore.", "ref": "もうクタクタで、頭が全然回らない。"},
+    {"id": "h16", "cat": "slang", "en": "bruh that's wild 😭", "ref": "いや、それヤバすぎ😭"},
+    {"id": "h17", "cat": "context", "en": "I tried the ramen place you told me about. You were right, it's amazing.", "ref": "教えてくれたラーメン屋、行ってみたよ。言ってた通り、めっちゃ美味かった。"},
+    {"id": "h18", "cat": "everyday", "en": "Are you free this weekend? We could go see the cherry blossoms if the weather's nice.", "ref": "今週末空いてる？天気が良かったら花見に行こうよ。"},
+    {"id": "h19", "cat": "idiom", "en": "Break a leg at your presentation tomorrow!", "ref": "明日のプレゼン、頑張ってね！"},
+    {"id": "h20", "cat": "neutral", "style": "neutral", "en": "I forgot my umbrella and got completely soaked on the way home.", "ref": "傘を忘れて、帰り道でびしょ濡れになった。"},
+    {"id": "h21", "cat": "casual", "style": "casual", "en": "omg congrats on the new job!! we have to celebrate", "ref": "え、新しい仕事おめでとう！！お祝いしなきゃね"},
+    {"id": "h22", "cat": "long", "en": "I know I've been quiet lately. It's not that I'm upset with you, I've just been really stressed about money and didn't want to dump it all on you.", "ref": "最近あんまり連絡してなくてごめん。怒ってるわけじゃなくて、お金のことでずっとストレス溜まってて、全部君にぶつけたくなかったんだ。"},
+    {"id": "h23", "cat": "figurative", "en": "Your Japanese is way better than you think. Don't be so hard on yourself.", "ref": "君の日本語、自分で思ってるよりずっと上手いよ。そんなに自分を責めないで。"},
+    {"id": "h24", "cat": "question", "en": "Wait, did you already eat? I was gonna bring food.", "ref": "待って、もう食べた？ご飯持っていこうと思ってたんだけど。"},
+    {"id": "h25", "cat": "slang", "en": "lmk when you're free, no rush", "ref": "空いたら教えて、急がなくていいよ。"}
+  ]
+}

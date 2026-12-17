@@ -1,0 +1,15 @@
+{
+  "_note": "HELD-OUT Japanese → English set, committed before tuning.",
+  "items": [
+    {"id": "hj01", "ja": "今日めっちゃ疲れたー。もう寝るね", "ref": "I'm so tired today. I'm going to bed now."},
+    {"id": "hj02", "ja": "それな！マジでわかる", "ref": "Right?! I totally get it."},
+    {"id": "hj03", "ja": "明日の夜、空いてる？ご飯行かない？", "ref": "Are you free tomorrow night? Want to go get dinner?"},
+    {"id": "hj04", "ja": "遅れてごめん、電車が止まっちゃって💦", "ref": "Sorry I'm late, the train stopped 💦"},
+    {"id": "hj05", "ja": "日本語上手になったね！びっくりした", "ref": "Your Japanese has gotten really good! I was surprised."},
+    {"id": "hj06", "ja": "無理しないでね。何かあったらいつでも言って", "ref": "Don't push yourself. If anything comes up, tell me anytime."},
+    {"id": "hj07", "ja": "草", "ref": "lol"},
+    {"id": "hj08", "ja": "会いたいなぁ。早く週末にならないかな", "ref": "I miss you. I wish it were the weekend already."},
+    {"id": "hj09", "ja": "お疲れ様！今日もよく頑張ったね", "ref": "Good work today! You did great."},
+    {"id": "hj10", "ja": "このアプリ、思ったより使いやすいじゃん", "ref": "This app is easier to use than I thought."}
+  ]
+}
