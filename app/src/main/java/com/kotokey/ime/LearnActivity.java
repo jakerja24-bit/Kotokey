@@ -60,6 +60,7 @@ public final class LearnActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        CrashLog.install(this);
         ui = new OneUi(this);
         setContentView(ui.scroll);
         store = StudyStore.get(this);
@@ -71,11 +72,28 @@ public final class LearnActivity extends Activity {
         // The dictionary takes a moment the first time; build the home screen once it's ready.
         new Thread(() -> {
             JapaneseEngine.dictionary(this);
-            runOnUiThread(this::home);
+            runOnUiThread(() -> { home(); openRequestedPage(getIntent()); });
         }).start();
+        Smart.refresh(this, null);
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        if (JapaneseEngine.dictionaryIfReady() != null) openRequestedPage(intent);
+    }
+
+    /** From the widget or a reminder: go straight to a page. */
+    private void openRequestedPage(android.content.Intent intent) {
+        String page = intent == null ? null : intent.getStringExtra("page");
+        if (page == null) return;
+        intent.removeExtra("page");
+        if (page.equals("review") && !store.due().isEmpty()) review();
+        else if (page.equals("daily") || page.equals("review")) dailyReview();
+        else if (page.equals("chat")) chat();
     }
 
     @Override protected void onDestroy() {
+        WordWidget.updateAll(this);
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
@@ -109,8 +127,13 @@ public final class LearnActivity extends Activity {
         ui.button(due > 0 ? "Review " + due + " card" + (due == 1 ? "" : "s") : "Review", this::review);
         ui.button("Learn " + store.newPerDay() + " new " + levelName(level) + " words", () -> learnNew(level));
 
+        List<JapaneseEngine.SeenWord> recent = JapaneseEngine.recentWords(this, 7);
         ui.category("Practice");
         ui.card();
+        ui.row("Daily review", recent.isEmpty() ? "Words from your own conversations · type some Japanese first"
+                : recent.size() + " word" + (recent.size() == 1 ? "" : "s") + " you typed this week", this::dailyReview);
+        ui.row("Practice chat ✨", Smart.ready(this) ? "Chat in Japanese with Koto, an on-device AI partner, at your level"
+                : "Needs Smart mode (on-device AI) · " + Smart.describe(Smart.status()), this::chat);
         ui.row("Quiz", "Multiple choice at your level; it moves you up or down as you improve", this::quiz);
         ui.row("Hiragana", "Read the basic and voiced kana", () -> kanaQuiz(false));
         ui.row("Katakana", "Loanwords and names use these", () -> kanaQuiz(true));
@@ -458,6 +481,161 @@ public final class LearnActivity extends Activity {
                 return true;
             });
         }
+    }
+
+    // ----- Daily review: words from your own conversations -----------------------------------
+
+    private void dailyReview() {
+        List<JapaneseEngine.SeenWord> recent = JapaneseEngine.recentWords(this, 7);
+        if (recent.size() < 4) recent = JapaneseEngine.seenWords(this);   // older words, if the week was quiet
+        if (recent.isEmpty()) {
+            back = this::home;
+            ui.clear();
+            ui.header("Daily review", "From your conversations");
+            ui.card();
+            ui.note("Type in Japanese with KotoKey (or translate your messages into Japanese) and the words you use show up here each day as a quick quiz.");
+            ui.button("Back", this::home);
+            return;
+        }
+        KanjiDictionary k = JapaneseEngine.kanji(this);
+        List<Srs.Card> targets = new ArrayList<>();
+        for (JapaneseEngine.SeenWord w : recent) {
+            if (targets.size() >= 10) break;
+            targets.add(new Srs.Card("word", w.surface, w.reading, w.gloss, k == null ? 0 : k.wordLevel(w.surface), "typed", StudyStore.today()));
+        }
+        Collections.shuffle(targets, random);
+        List<Srs.Card> pool = new ArrayList<>(targets);
+        List<Srs.Card> deck = StudyStore.vocabularyDeck(this, store.level());
+        pool.addAll(deck.subList(0, Math.min(deck.size(), 120)));
+        dailyQuestion(targets, pool, 0, 0);
+    }
+
+    private void dailyQuestion(List<Srs.Card> targets, List<Srs.Card> pool, int index, int right) {
+        back = this::home;
+        ui.clear();
+        if (index >= targets.size()) {
+            ui.header(right + " / " + targets.size(), "Daily review done" + (store.streak() > 0 ? "  ·  🔥 " + store.streak() + "-day streak" : ""));
+            ui.card();
+            ui.note(right == targets.size() ? "Perfect! These words are sticking." : "Words you missed were added to your flashcards, so they'll come back.");
+            ui.button("Done", this::home);
+            WordWidget.updateAll(this);
+            return;
+        }
+        Srs.Card q = targets.get(index);
+        List<Srs.Card> options = new ArrayList<>();
+        options.add(q);
+        int guard = 0;
+        while (options.size() < 4 && guard++ < 300 && pool.size() > 4) {
+            Srs.Card o = pool.get(random.nextInt(pool.size()));
+            boolean dup = false;
+            for (Srs.Card x : options) if (x.front.equals(o.front) || x.meaning.equals(o.meaning)) dup = true;
+            if (!dup) options.add(o);
+        }
+        Collections.shuffle(options, random);
+        ui.header("Word " + (index + 1) + " of " + targets.size(), "You typed this recently · what does it mean?");
+        ui.card();
+        TextView prompt = ui.text(q.front, q.front.length() <= 4 ? 48 : 34, ui.textColor);
+        prompt.setGravity(Gravity.CENTER);
+        prompt.setPadding(0, ui.dp(18), 0, ui.dp(6));
+        ui.custom(prompt);
+        TextView reading = ui.text(q.reading.equals(q.front) ? "" : q.reading, 18, ui.summaryColor);
+        reading.setGravity(Gravity.CENTER);
+        ui.custom(reading);
+        ui.button("🔊 Listen", () -> speak(q.reading));
+        for (Srs.Card o : options) {
+            TextView b = ui.button(o.meaning, () -> {
+                boolean ok = o == q;
+                store.recordAnswer(ok);
+                if (ok) {
+                    Toast.makeText(this, "✓ " + q.front + "  " + Kana.toRomaji(q.reading), Toast.LENGTH_SHORT).show();
+                    dailyQuestion(targets, pool, index + 1, right + 1);
+                } else {
+                    boolean added = store.add(q);
+                    new AlertDialog.Builder(this).setTitle("Not quite")
+                            .setMessage(q.front + "  " + q.reading + "\n" + q.meaning + (added ? "\n\nAdded to your flashcards." : ""))
+                            .setPositiveButton("Next", (d, w) -> dailyQuestion(targets, pool, index + 1, right))
+                            .setOnCancelListener(d -> dailyQuestion(targets, pool, index + 1, right)).show();
+                }
+            });
+            b.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+        }
+    }
+
+    // ----- Practice chat (Smart mode) ----------------------------------------------------------
+
+    private final List<String[]> chatHistory = new ArrayList<>();
+    private String chatTopic = "everyday life";
+    private static final String[] TOPICS = {"everyday life", "food", "weekend plans", "hobbies", "travel in Japan",
+            "school or work", "ordering at a café", "introducing yourself", "the weather", "shopping"};
+
+    private void chat() {
+        back = this::home;
+        ui.clear();
+        ui.header("Practice chat ✨", "Koto · on-device AI · level " + levelName(store.level()));
+        if (!Smart.ready(this)) {
+            ui.card();
+            ui.note("The practice chat runs on your phone's built-in AI (Gemini Nano), which isn't available here yet.\n\n"
+                    + "Status: " + Smart.describe(Smart.status()) + "\n\n"
+                    + "Phones with it (for example recent Galaxy S and Pixel models) can turn it on in KotoKey Settings → Smart mode. "
+                    + "Meanwhile, the sentence builder and daily review practise the same skills offline.");
+            ui.button("Open Smart mode settings", () -> startActivity(new android.content.Intent(this, MainActivity.class)));
+            ui.button("Sentence builder instead", () -> sentence(random.nextInt(SENTENCES.length)));
+            return;
+        }
+        ui.card();
+        ui.valueRow("Topic", null, chatTopic, () -> new AlertDialog.Builder(this).setTitle("Topic")
+                .setItems(TOPICS, (d, i) -> { chatTopic = TOPICS[i]; chatHistory.clear(); chat(); }).show());
+        if (chatHistory.isEmpty()) ui.note("Write in Japanese (romaji is fine on the KotoKey keyboard). Koto answers simply, adds the English, and gives a tip when something could be more natural.");
+        for (String[] turn : chatHistory) chatBubble(turn[0].equals("learner"), turn[1]);
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("こんにちは！");
+        input.setTextColor(ui.textColor);
+        input.setHintTextColor(ui.summaryColor);
+        input.setTextSize(18);
+        ui.card();
+        ui.custom(input);
+        TextView send = ui.button(chatHistory.isEmpty() ? "Start: Koto says hello" : "Send", null);
+        send.setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty() && !chatHistory.isEmpty()) return;
+            if (text.isEmpty()) text = "(The learner is ready. Greet them and ask an easy first question.)";
+            else chatHistory.add(new String[] {"learner", text});
+            send.setText("Koto is typing…");
+            send.setEnabled(false);
+            List<String[]> sent = new ArrayList<>(chatHistory);
+            if (chatHistory.isEmpty()) sent.add(new String[] {"learner", text});
+            Smart.chat(sent, store.level(), chatTopic, new SmartCallback() {
+                @Override public void onResult(String reply) {
+                    chatHistory.add(new String[] {"koto", reply.length() > 600 ? reply.substring(0, 600) : reply});
+                    chat();
+                    ui.scroll.post(() -> ui.scroll.fullScroll(View.FOCUS_DOWN));
+                }
+                @Override public void onError(String message) {
+                    send.setEnabled(true);
+                    send.setText("Send");
+                    Toast.makeText(LearnActivity.this, "Koto couldn't answer: " + message, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+        if (!chatHistory.isEmpty()) ui.button("New conversation", () -> { chatHistory.clear(); chat(); });
+        ui.scroll.post(() -> ui.scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void chatBubble(boolean mine, String text) {
+        TextView t = ui.text(text, 17, mine ? 0xffffffff : ui.textColor);
+        t.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+        t.setBackground(ui.round(mine ? OneUi.ACCENT : ui.dividerColor, 18));
+        t.setTextIsSelectable(true);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(mine ? Gravity.END : Gravity.START);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(mine ? ui.dp(40) : 0, ui.dp(4), mine ? 0 : ui.dp(40), ui.dp(4));
+        row.addView(t, lp);
+        if (!mine) {
+            String japanese = text.split("\n")[0];
+            t.setOnClickListener(v -> speak(japanese));
+        }
+        ui.root.addView(row);
     }
 
     private void typedWords() {

@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">KotoKey</string>
     <string name="bubble_description">Optional translator bubble. When tapped, reads visible accessible text to translate on your device.</string>
+    <string name="widget_description">Japanese word of the day, cards due and your study streak.</string>
 </resources>

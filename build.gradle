@@ -1,3 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.7.3' apply false
+    id 'com.android.application' version '8.9.1' apply false
+    // Only for SmartModel.kt: ML Kit's on-device Gemini Nano API is Kotlin-first.
+    id 'org.jetbrains.kotlin.android' version '2.3.0' apply false
 }

@@ -106,4 +106,20 @@ public final class Kana {
     }
 
     private Kana() {}
+
+    /** Flick keyboard's ゛小 key: each press steps a kana through its marked and small forms. */
+    private static final String[] MARK_CYCLES = {
+        "かが", "きぎ", "くぐ", "けげ", "こご", "さざ", "しじ", "すず", "せぜ", "そぞ",
+        "ただ", "ちぢ", "つっづ", "てで", "とど", "はばぱ", "ひびぴ", "ふぶぷ", "へべぺ", "ほぼぽ",
+        "あぁ", "いぃ", "うぅゔ", "えぇ", "おぉ", "やゃ", "ゆゅ", "よょ", "わゎ",
+    };
+
+    /** The next form of {@code c} (か → が → か, は → ば → ぱ → は, つ → っ → づ), or 0 if none. */
+    public static char cycleMark(char c) {
+        for (String cycle : MARK_CYCLES) {
+            int i = cycle.indexOf(c);
+            if (i >= 0) return cycle.charAt((i + 1) % cycle.length());
+        }
+        return 0;
+    }
 }

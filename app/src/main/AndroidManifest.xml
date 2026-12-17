@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Voice typing (🎤). Asked for only when you first use it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Optional daily study reminder (off until you switch it on). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Android 11+: let the keyboard find the phone's speech recognition and text-to-speech services. -->
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -28,7 +31,20 @@
         <activity
             android:name=".LearnActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:label="Learn Japanese" />
+        <receiver android:name=".StudyReminder" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".WordWidget" android:exported="false" android:label="KotoKey word of the day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_word_info" />
+        </receiver>
         <activity android:name=".TranslateActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />

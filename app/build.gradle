@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
 
 android {
     signingConfigs {
@@ -12,14 +15,14 @@ android {
         }
     }
     namespace 'com.kotokey.ime'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.kotokey.ime'
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName '0.8.0-japanese-learning'
+        versionCode 16
+        versionName '0.9.0-smart'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -30,5 +33,9 @@ android {
 dependencies {
     // On-device neural translations, downloaded once with the user's consent.
     implementation 'com.google.mlkit:translate:17.0.3'
+    // Optional Smart mode: Gemini Nano running on the phone (free, offline). Phones without it
+    // simply report "not available" and KotoKey keeps its offline features.
+    implementation 'com.google.mlkit:genai-prompt:1.0.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     testImplementation 'junit:junit:4.13.2'
 }

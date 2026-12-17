@@ -113,8 +113,10 @@ final class JapaneseEngine {
     static final class SeenWord {
         final String surface, reading, gloss;
         final int count;
-        SeenWord(String surface, String reading, String gloss, int count) {
-            this.surface = surface; this.reading = reading; this.gloss = gloss; this.count = count;
+        /** Epoch day it was last typed (0 for words saved before v0.9). */
+        final long lastDay;
+        SeenWord(String surface, String reading, String gloss, int count, long lastDay) {
+            this.surface = surface; this.reading = reading; this.gloss = gloss; this.count = count; this.lastDay = lastDay;
         }
     }
 
@@ -128,7 +130,8 @@ final class JapaneseEngine {
             String[] parts = old.split("\t", 3);
             try { count = Integer.parseInt(parts[0]) + 1; } catch (NumberFormatException ignored) {}
         }
-        p.edit().putString(surface, count + "\t" + reading + "\t" + gloss).apply();
+        // Gloss last: older entries had three fields, so the day goes in front of it.
+        p.edit().putString(surface, count + "\t" + reading + "\t@" + StudyStore.today() + "\t" + gloss).apply();
     }
 
     static List<SeenWord> seenWords(Context c) {
@@ -138,9 +141,27 @@ final class JapaneseEngine {
             if (parts.length < 3) continue;
             int n;
             try { n = Integer.parseInt(parts[0]); } catch (NumberFormatException ex) { continue; }
-            out.add(new SeenWord(e.getKey(), parts[1], parts[2], n));
+            String gloss = parts[2];
+            long day = 0;
+            if (gloss.startsWith("@")) {
+                int tab = gloss.indexOf('\t');
+                if (tab > 0) {
+                    try { day = Long.parseLong(gloss.substring(1, tab)); } catch (NumberFormatException ignored) {}
+                    gloss = gloss.substring(tab + 1);
+                }
+            }
+            out.add(new SeenWord(e.getKey(), parts[1], gloss, n, day));
         }
         out.sort((a, b) -> b.count - a.count);
+        return out;
+    }
+
+    /** Words you typed in the last {@code days} days, most recent first. */
+    static List<SeenWord> recentWords(Context c, int days) {
+        long since = StudyStore.today() - days + 1;
+        List<SeenWord> out = new ArrayList<>();
+        for (SeenWord w : seenWords(c)) if (w.lastDay >= since) out.add(w);
+        out.sort((a, b) -> a.lastDay != b.lastDay ? Long.compare(b.lastDay, a.lastDay) : b.count - a.count);
         return out;
     }
 

@@ -60,7 +60,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private static final int DOUBLE_TAP_MS = 400;
     private static final int DOUBLE_SPACE_MS = 700;
     /** Single-character ids that are function keys, not characters to type. */
-    private static final Set<String> FUNCTION_KEYS = new HashSet<>(Arrays.asList("⇧", "⌫", "↵", "☺", "▴"));
+    private static final Set<String> FUNCTION_KEYS = new HashSet<>(Arrays.asList("⇧", "⌫", "↵", "☺", "▴", "◂", "▸"));
     private static final String SMART_PUNCTUATION = ".,!?;:";
 
     private static final String APPEARANCE = "appearance";
@@ -94,6 +94,26 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private int stripDivider = 0x33ffffff;
     private boolean animations = true;
     private boolean clipboardHistory = true;
+    /** Japanese 12-key flick layout instead of romaji QWERTY. */
+    private boolean flickLayout;
+    private boolean jaPredict = true;
+    /** Candidate panel: the part (文節) of the conversion being edited, or -1. */
+    private int segFocus = -1;
+    /** The last Japanese word committed, for next-word suggestions (cleared once the text moves on). */
+    private String jaPrevSurface = "";
+    private KanaKanjiConverter.Segment jaPrevSegment;
+
+    /** Flick keys: centre, ← left, ↑ up, → right, ↓ down. */
+    private static final java.util.Map<String, String[]> FLICK = new java.util.HashMap<>();
+    static {
+        String[][] rows = {
+            {"あ", "あ", "い", "う", "え", "お"}, {"か", "か", "き", "く", "け", "こ"}, {"さ", "さ", "し", "す", "せ", "そ"},
+            {"た", "た", "ち", "つ", "て", "と"}, {"な", "な", "に", "ぬ", "ね", "の"}, {"は", "は", "ひ", "ふ", "へ", "ほ"},
+            {"ま", "ま", "み", "む", "め", "も"}, {"や", "や", "「", "ゆ", "」", "よ"}, {"ら", "ら", "り", "る", "れ", "ろ"},
+            {"わ", "わ", "を", "ん", "ー", ""}, {"、", "、", "。", "？", "！", "…"},
+        };
+        for (String[] r : rows) FLICK.put(r[0], java.util.Arrays.copyOfRange(r, 1, r.length));
+    }
 
     // Japanese conversion, learning mode and utilities.
     private List<KanaKanjiConverter.Candidate> jaCandidates = new ArrayList<>();
@@ -137,6 +157,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String latestSourceRaw = "";
     private String latestSourceTrim = "";
     private String latestTranslation = "";
+    /** The translation bar shows Smart mode's (on-device AI) version. */
+    private boolean smartTranslation;
+    private Runnable pendingSmart;
 
     // Gboard-style typing state.
     private final List<KeyView> letterKeys = new ArrayList<>();
@@ -204,6 +227,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onCreate() {
         super.onCreate();
+        CrashLog.install(this);
         appearance = getSharedPreferences(APPEARANCE, MODE_PRIVATE);
         loadAppearance();
         WordSuggestions.initialize(this);
@@ -212,6 +236,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         watchClipboard();
         enToJa = TranslationModels.create(true);
         jaToEn = TranslationModels.create(false);
+        Smart.refresh(this, null);
     }
 
     private void loadAppearance() {
@@ -238,6 +263,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         animations = appearance.getBoolean("animations", true);
         KeyView.animate = animations;
         clipboardHistory = appearance.getBoolean("clipboard", true);
+        flickLayout = "flick".equals(appearance.getString("ja_layout", "qwerty"));
+        jaPredict = appearance.getBoolean("ja_predict", true);
         applyTheme(KeyboardTheme.resolve(appearance));
     }
 
@@ -485,6 +512,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (clipboardPanel && !numberField) { buildClipboardPanel(); return; }
         if (candidatesExpanded && japaneseInput && !romaji.isEmpty()) { buildCandidatePanel(); return; }
         if (emoji && !numberField) { buildEmojiPanel(); return; }
+        if (japaneseInput && flickLayout && !numberField && !symbols) { buildFlickKeys(); return; }
         if (numberRow && !numberField && !symbols) {
             keyRow(new String[] {"1","2","3","4","5","6","7","8","9","0"}, null, 0, 0.8f);
         }
@@ -557,6 +585,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (id.equals("space")) label = japaneseInput ? "スペース" : "English";
             if (id.equals("🌐")) label = japaneseInput ? "かな" : "EN";
             if (id.equals("↵")) label = enterLabel();
+            if (id.startsWith("flick:")) label = id.substring(6);
             key.setText(label);
             key.setTextColor(id.equals("↵") ? accentText : textColor);
             if (id.equals("space")) key.setTextColor((textColor & 0x00ffffff) | 0x80000000);
@@ -564,7 +593,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             key.setGravity(Gravity.CENTER);
             key.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
             boolean special = id.equals("⇧") || id.equals("⌫") || id.equals("?123")
-                    || id.equals("ABC") || id.equals("🌐") || id.equals("=\\<");
+                    || id.equals("ABC") || id.equals("🌐") || id.equals("=\\<")
+                    || id.equals("◂") || id.equals("▸") || id.equals("゛小") || (flickLayout && japaneseInput && id.equals("☺"));
             int bg = id.equals("↵") ? accentColor : special ? specialColor : keyColor;
             if (!special && !id.equals("↵")) bg = keyColor;
             key.setBackground(keyBackground(bg));
@@ -582,6 +612,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
             if (id.equals("⌫")) key.handler = backspaceTouch();
             else if (id.equals("space")) key.handler = spaceTouch();
+            else if (id.startsWith("flick:")) key.handler = flickTouch(key);
             else if (isCharacterKey(id)) key.handler = characterTouch(key);
             else {
                 key.handler = functionTouch(id);
@@ -659,6 +690,93 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (ic != null && flags != 0) want = ic.getCursorCapsMode(flags) != 0;
         }
         if (want != shift) { shift = want; refreshShiftState(); }
+    }
+
+    // ----- Flick (12-key) Japanese -----------------------------------------------------------
+
+    private void buildFlickKeys() {
+        float[] w = {1.15f, 1, 1, 1, 1.15f};
+        float h = numberRow ? 1.2f : 1.08f;
+        keyRow(new String[] {"?123", "flick:あ", "flick:か", "flick:さ", "⌫"}, w, 0, h);
+        keyRow(new String[] {"☺", "flick:た", "flick:な", "flick:は", "space"}, w, 0, h);
+        keyRow(new String[] {"🌐", "flick:ま", "flick:や", "flick:ら", "↵"}, w, 0, h);
+        keyRow(new String[] {"◂", "゛小", "flick:わ", "flick:、", "▸"}, w, 0, h);
+    }
+
+    /** Tap for the key's kana, or flick ← ↑ → ↓ for the rest of its row (か: き く け こ). */
+    private View.OnTouchListener flickTouch(KeyView key) {
+        final String[] chars = FLICK.get(key.id.substring(6));
+        return new View.OnTouchListener() {
+            private float startX, startY;
+            private int dir;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = e.getRawX(); startY = e.getRawY(); dir = 0;
+                        v.setPressed(true);
+                        feedback();
+                        showFlickPopup(key, chars, 0);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int d = flickDirection(e.getRawX() - startX, e.getRawY() - startY);
+                        if (d != dir && d < chars.length && !chars[d].isEmpty()) { dir = d; showFlickPopup(key, chars, d); }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        v.setPressed(false);
+                        dismissKeyPopup();
+                        int d = flickDirection(e.getRawX() - startX, e.getRawY() - startY);
+                        String ch = d < chars.length && !chars[d].isEmpty() ? chars[d] : chars[0];
+                        typeFlick(ch);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        dismissKeyPopup();
+                        return true;
+                }
+                return true;
+            }
+        };
+    }
+
+    private void showFlickPopup(KeyView key, String[] chars, int dir) {
+        if (!popups) return;
+        showKeyPopup(key, chars[dir]);
+    }
+
+    /** 0 = tap, 1 = left, 2 = up, 3 = right, 4 = down. */
+    private int flickDirection(float dx, float dy) {
+        float t = dp(20);
+        if (Math.abs(dx) < t && Math.abs(dy) < t) return 0;
+        if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
+        return dy < 0 ? 2 : 4;
+    }
+
+    private void typeFlick(String ch) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        lastKeyTime = SystemClock.uptimeMillis();
+        clearGlide();
+        if (Kana.isHiragana(ch.charAt(0))) {
+            typeRomaji(ic, ch);   // kana joins the composition, then converts like romaji input
+            queueTranslation();
+        } else press(ch);
+    }
+
+    /** ゛小: か → が, は → ば → ぱ, つ → っ → づ, や → ゃ on the last kana being composed. */
+    private void cycleKanaMark() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || romaji.isEmpty()) return;
+        char next = Kana.cycleMark(romaji.charAt(romaji.length() - 1));
+        if (next == 0) return;
+        romaji = romaji.substring(0, romaji.length() - 1) + next;
+        refreshJapaneseCandidates();
+        ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+        if (candidatesExpanded) rebuildKeys();
+        renderSuggestions();
+        showComposingNotes();
+        queueTranslation();
     }
 
     // ----- Touch handling --------------------------------------------------------------------
@@ -1298,7 +1416,16 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (!id.equals("space")) lastSpaceTime = 0;
         switch (id) {
             case "🌐": changeLanguage(); return;
-            case "▴": candidatesExpanded = false; rebuildKeys(); renderSuggestions(); return;
+            case "▴": candidatesExpanded = false; segFocus = -1; rebuildKeys(); renderSuggestions(); return;
+            case "゛小": cycleKanaMark(); return;
+            case "◂":
+                if (romaji.isEmpty()) moveCursor(-1);
+                return;
+            case "▸":
+                // Like Gboard's flick →: confirm what's being composed, otherwise move right.
+                if (!romaji.isEmpty()) { finishRomaji(); renderSuggestions(); queueTranslation(); }
+                else moveCursor(1);
+                return;
             case "☺":
                 finishRomaji();
                 clipboardPanel = false;
@@ -1746,7 +1873,18 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         }
         if (japaneseInput) {
             suggestionsContainer.addView(learnButton(), new LinearLayout.LayoutParams(dp(36), -1));
-            suggestionLabel(JapaneseEngine.dictionaryIfReady() == null ? "Romaji → かな" : "Romaji → かな・漢字", null);
+            List<String> next = jaPredict && !symbols ? JapanesePredictor.predict(this, jaPrevSegment, predictionContext(), 4)
+                    : new ArrayList<>();
+            if (!next.isEmpty()) {
+                for (int i = 0; i < next.size(); i++) {
+                    final String w = next.get(i);
+                    if (i > 0) divider();
+                    suggestionSlot(w, false, () -> applyPrediction(w), null);
+                }
+            } else {
+                String hint = flickLayout ? "Tap or flick かな" : "Romaji → かな";
+                suggestionLabel(JapaneseEngine.dictionaryIfReady() == null ? hint : hint + "・漢字", null);
+            }
             addUtilityIcons();
             return;
         }
@@ -1889,7 +2027,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (!translationEnabled) { renderSuggestions(); return; }
         if (privateField || numberField) translateView.setText("🔒 Translation disabled in this field");
         else if (!modelsReady()) translateView.setText("↓ Open KotoKey Setup to download translation models");
-        else if (!latestTranslation.isEmpty()) translateView.setText("⇄  " + latestTranslation + "    ↳ tap to replace");
+        else if (!latestTranslation.isEmpty()) translateView.setText((smartTranslation ? "✨ " : "⇄  ") + latestTranslation + "    ↳ tap to replace");
         else translateView.setText(japaneseInput ? "Type Japanese to see English here…" : "Type English to see Japanese here…");
         renderSuggestions();
     }
@@ -1921,10 +2059,12 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     .addOnSuccessListener(result -> {
                         if (version != requestVersion || translateView == null) return;
                         latestTranslation = JapaneseStyle.rewrite(this, result, japaneseInput);
+                        smartTranslation = false;
                         latestSourceRaw = sourceRaw;
                         latestSourceTrim = source;
                         updateTranslationBar();
                         if (explaining) updateExplanation();
+                        if (!japaneseInput) queueSmartRestyle(version, source, result);
                     })
                     .addOnFailureListener(error -> {
                         if (version == requestVersion && translateView != null)
@@ -1932,6 +2072,29 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     });
         };
         handler.postDelayed(pendingTranslate, 170);
+    }
+
+    /**
+     * Smart mode: once typing pauses, ask the on-device AI for a natural translation in the
+     * chosen style. The rule-based version stays on screen until (and unless) it answers.
+     */
+    private void queueSmartRestyle(long version, String english, String draft) {
+        if (pendingSmart != null) handler.removeCallbacks(pendingSmart);
+        if (privateField || !Smart.ready(this)) return;
+        pendingSmart = () -> {
+            if (version != requestVersion) return;
+            Smart.restyle(english, draft, JapaneseStyle.current(this), new SmartCallback() {
+                @Override public void onResult(String text) {
+                    if (version != requestVersion || translateView == null || japaneseInput) return;
+                    latestTranslation = text;
+                    smartTranslation = true;
+                    updateTranslationBar();
+                    if (explaining) updateExplanation();
+                }
+                @Override public void onError(String message) { /* keep the offline translation */ }
+            });
+        };
+        handler.postDelayed(pendingSmart, 650);
     }
 
     private void onTranslationTap() {
@@ -1979,8 +2142,94 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         explanationView.setText(b.toString());
         explanationView.scrollTo(0, 0);
         clearPanelActions();
-        if (japanese != null && Kana.isJapanese(japanese)) panelAction("🔊 Listen", () -> speak(japanese));
+        if (japanese != null && Kana.isJapanese(japanese)) {
+            panelAction("🔊 Listen", () -> speak(japanese));
+            panelAction("＋ Save words", () -> saveMessageWords(japanese));
+            if (Smart.ready(this)) {
+                String english = japaneseInput ? latestTranslation : latestSourceTrim;
+                panelAction("✨ Explain", () -> smartExplain(japanese, english));
+            }
+        }
         panelAction("✕", () -> { explaining = false; showPanel(false); });
+    }
+
+    /** Smart mode's teacher-style explanation in the learning panel. */
+    private void smartExplain(String japanese, String english) {
+        if (explanationView == null) return;
+        explanationView.setText("✨ Thinking…");
+        Smart.explain(japanese, english, new SmartCallback() {
+            @Override public void onResult(String text) {
+                if (explanationView == null) return;
+                explanationView.setText("✨ " + japanese + "\n" + text);
+                explanationView.scrollTo(0, 0);
+            }
+            @Override public void onError(String message) {
+                if (explanationView != null) explanationView.setText("✨ Couldn't explain right now (" + message + ")");
+            }
+        });
+    }
+
+    /** Smart mode: check the Japanese just typed and offer the corrected version. */
+    private void smartCheck(String japanese) {
+        if (explanationView == null) return;
+        explanationView.setText("✨ Checking " + japanese + "…");
+        Smart.correct(japanese, new SmartCallback() {
+            @Override public void onResult(String text) {
+                if (explanationView == null) return;
+                explanationView.setText("✨ " + text);
+                explanationView.scrollTo(0, 0);
+                clearPanelActions();
+                String better = null;
+                for (String line : text.split("\n")) if (line.trim().startsWith("Better:")) better = Smart.cleanJapanese(line.trim().substring(7));
+                if (better != null && !better.equals(japanese)) {
+                    final String fix = better;
+                    panelAction("✎ Use it", () -> replaceBefore(japanese, fix));
+                }
+                panelAction("🔊", () -> speak(japanese));
+                panelAction("✕", () -> showPanel(false));
+            }
+            @Override public void onError(String message) {
+                if (explanationView != null) explanationView.setText("✨ Couldn't check right now (" + message + ")");
+            }
+        });
+    }
+
+    private void replaceBefore(String old, String replacement) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(old.length(), 0);
+        if (before == null || !before.toString().equals(old)) {
+            Toast.makeText(this, "The text changed; copy the suggestion instead", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        lastKeyTime = SystemClock.uptimeMillis();
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(old.length(), 0);
+        ic.commitText(replacement, 1);
+        ic.endBatchEdit();
+        showPanel(false);
+        queueTranslation();
+    }
+
+    /** "Save words": every dictionary word in a message becomes a flashcard and joins the daily review. */
+    private void saveMessageWords(String japanese) {
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        if (dict == null) return;
+        KanjiDictionary k = JapaneseEngine.kanjiIfReady();
+        int added = 0, found = 0;
+        for (JapaneseExplainer.Piece p : JapaneseExplainer.breakdown(japanese, dict)) {
+            if (p.match == null) continue;
+            JapaneseDictionary.Entry e = p.match.entry;
+            if (e.hasPos("prt") || e.hasPos("cop") || e.hasPos("aux") || e.hasPos("auxv")) continue;
+            if (!Kana.hasKanji(e.surface) && e.reading.length() < 2) continue;
+            found++;
+            String gloss = JapaneseExplainer.shortGloss(e.gloss);
+            if (!privateField) JapaneseEngine.recordUse(this, e.surface, e.reading, gloss);
+            if (StudyStore.get(this).add(new Srs.Card("word", e.surface, e.reading, gloss,
+                    k == null ? 0 : k.wordLevel(e.surface), "message", StudyStore.today()))) added++;
+        }
+        Toast.makeText(this, found == 0 ? "No dictionary words found" : added == 0 ? "Already in your flashcards"
+                : "Saved " + added + " word" + (added == 1 ? "" : "s") + " to your flashcards", Toast.LENGTH_SHORT).show();
     }
 
     // ----- Learning mode ---------------------------------------------------------------------
@@ -2044,7 +2293,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
         String kana = lookupKana();
         StringBuilder b = new StringBuilder();
-        b.append(romaji).append(" → ").append(RomajiKana.convert(romaji, false));
+        String kanaNow = RomajiKana.convert(romaji, false);
+        if (kanaNow.equals(romaji)) b.append(kanaNow).append("  (").append(Kana.toRomaji(kanaNow)).append(")");
+        else b.append(romaji).append(" → ").append(kanaNow);
         KanaKanjiConverter.Candidate c = currentCandidate();
         if (c == null) c = bestConversion();
         if (c != null && dict != null) {
@@ -2073,15 +2324,29 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             String notes = JapaneseExplainer.explainCandidate(c, dict);
             if (!notes.isEmpty()) { if (b.length() > 0) b.append("\n\n"); b.append(notes); }
         }
-        if (b.length() == 0) { showPanel(false); return; }
+        String sentence = lastJapaneseSentence(before == null ? "" : before.toString());
+        boolean smart = Smart.ready(this) && sentence.length() >= 3;
+        if (b.length() == 0 && !smart) { showPanel(false); return; }
+        if (b.length() == 0) b.append(sentence);
         explanationView.setText(b.toString());
         explanationView.scrollTo(0, 0);
         clearPanelActions();
         if (issue != null) panelAction("✎ Fix", () -> applyFix(issue));
+        if (smart) panelAction("✨ Check", () -> smartCheck(sentence));
         if (c != null) addSaveAction(c);
         if (c != null) panelAction("🔊", () -> speak(c.text));
         panelAction("✕", () -> showPanel(false));
         showPanel(true);
+    }
+
+    /** The Japanese sentence that ends at the cursor (after the last 。！？ or line break). */
+    private static String lastJapaneseSentence(String before) {
+        int start = 0;
+        for (int i = before.length() - 2; i >= 0; i--) {
+            if ("。！？!?\n".indexOf(before.charAt(i)) >= 0) { start = i + 1; break; }
+        }
+        String s = before.substring(start).trim();
+        return Kana.isJapanese(s) ? s : "";
     }
 
     private void applyFix(JapaneseExplainer.Issue issue) {
@@ -2156,6 +2421,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private void refreshJapaneseCandidates() {
         jaSelected = -1;
+        segFocus = -1;
         String kana = lookupKana();
         JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
         if (kana.isEmpty()) { jaCandidates = new ArrayList<>(); return; }
@@ -2214,15 +2480,54 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         lastKeyTime = SystemClock.uptimeMillis();
         ic.commitText(c.text, 1);
         learnFromJapanese(c);
+        rememberForPrediction(c);
         romaji = "";
         jaCandidates = new ArrayList<>();
         jaSelected = -1;
+        segFocus = -1;
         if (candidatesExpanded) { candidatesExpanded = false; rebuildKeys(); }
         if (refresh) {
             renderSuggestions();
             queueTranslation();
             showCommittedNotes(c);
         }
+    }
+
+    /** Next-word suggestions: learn the word pairs and remember where the sentence got to. */
+    private void rememberForPrediction(KanaKanjiConverter.Candidate c) {
+        if (privateField || !jaPredict) { jaPrevSurface = ""; jaPrevSegment = null; return; }
+        String before = predictionContext();
+        List<KanaKanjiConverter.Segment> segs = c.segments;
+        if (segs == null || segs.isEmpty()) {
+            JapaneseDictionary.Entry e = c.entry;
+            segs = new ArrayList<>();
+            segs.add(new KanaKanjiConverter.Segment(c.reading == null ? c.text : c.reading, c.text, "plain", e));
+        }
+        JapanesePredictor.learnSegments(this, segs, before.isEmpty() ? null : before);
+        jaPrevSegment = segs.get(segs.size() - 1);
+        jaPrevSurface = jaPrevSegment.surface;
+    }
+
+    /** The previous word if the text still ends with it (the cursor hasn't moved away). */
+    private String predictionContext() {
+        if (jaPrevSurface.isEmpty()) return "";
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence before = ic == null ? null : ic.getTextBeforeCursor(jaPrevSurface.length(), 0);
+        if (before == null || !before.toString().endsWith(jaPrevSurface)) { jaPrevSurface = ""; jaPrevSegment = null; return ""; }
+        return jaPrevSurface;
+    }
+
+    private void applyPrediction(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        lastKeyTime = SystemClock.uptimeMillis();
+        String prev = predictionContext();
+        ic.commitText(word, 1);
+        if (!privateField && !prev.isEmpty()) JapanesePredictor.learn(this, prev, word);
+        jaPrevSurface = word;
+        jaPrevSegment = null;
+        renderSuggestions();
+        queueTranslation();
     }
 
     private void learnFromJapanese(KanaKanjiConverter.Candidate c) {
@@ -2297,16 +2602,182 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         return cell;
     }
 
+    /** The conversion shown in the text: the chosen candidate, else the best one. */
+    private KanaKanjiConverter.Candidate shownConversion() {
+        KanaKanjiConverter.Candidate c = currentCandidate();
+        return c != null ? c : bestConversion();
+    }
+
+    /**
+     * Segment editing (文節): a row with each part of the conversion. Tap a part to choose
+     * another word for just that part; ◂ ▸ move its boundary to take one kana less or more.
+     */
+    private void buildSegmentBar(KanaKanjiConverter.Candidate base) {
+        LinearLayout bar = horizontal();
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = horizontal();
+        hs.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(-2, -1));
+        for (int i = 0; i < base.segments.size(); i++) {
+            final int index = i;
+            KanaKanjiConverter.Segment seg = base.segments.get(i);
+            TextView chip = new TextView(this);
+            chip.setText(seg.surface);
+            chip.setTextSize(17);
+            chip.setSingleLine(true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTextColor(i == segFocus ? accentText : keyText);
+            chip.setPadding(dp(12), 0, dp(12), 0);
+            chip.setBackground(keyBackground(i == segFocus ? accentColor : specialColor));
+            chip.setOnClickListener(v -> { feedback(); segFocus = segFocus == index ? -1 : index; rebuildKeys(); });
+            chips.addView(chip, new LinearLayout.LayoutParams(-2, -1));
+        }
+        bar.addView(hs, new LinearLayout.LayoutParams(0, -1, 1));
+        if (segFocus >= 0) {
+            TextView shorter = toolbarButton("◂", keyText);
+            shorter.setTextSize(18);
+            shorter.setOnClickListener(v -> { feedback(); resizeSegment(base, segFocus, -1); });
+            TextView longer = toolbarButton("▸", keyText);
+            longer.setTextSize(18);
+            longer.setOnClickListener(v -> { feedback(); resizeSegment(base, segFocus, 1); });
+            bar.addView(shorter, new LinearLayout.LayoutParams(dp(44), -1));
+            bar.addView(longer, new LinearLayout.LayoutParams(dp(44), -1));
+        }
+        keysContainer.addView(bar, new LinearLayout.LayoutParams(-1, dp(keyHeight) * 4 / 5));
+    }
+
+    /** Put an edited conversion first in the list and show it in the text. */
+    private void useEditedConversion(List<KanaKanjiConverter.Segment> segs) {
+        StringBuilder text = new StringBuilder(), reading = new StringBuilder();
+        for (KanaKanjiConverter.Segment sg : segs) { text.append(sg.surface); reading.append(sg.reading); }
+        KanaKanjiConverter.Candidate edited = new KanaKanjiConverter.Candidate(text.toString(), segs, "convert", null, reading.toString());
+        for (int i = jaCandidates.size() - 1; i >= 0; i--) if (jaCandidates.get(i).text.equals(edited.text)) jaCandidates.remove(i);
+        jaCandidates.add(0, edited);
+        jaSelected = 0;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) ic.setComposingText(edited.text, 1);
+        lastKeyTime = SystemClock.uptimeMillis();
+        rebuildKeys();
+        renderSuggestions();
+        showComposingNotes();
+    }
+
+    /** Best single conversion of a kana run, as one segment. */
+    private KanaKanjiConverter.Segment convertPart(String kana) {
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        if (dict != null) {
+            try {
+                for (KanaKanjiConverter.Candidate c : KanaKanjiConverter.candidates(dict, kana, 6)) {
+                    if ("kana".equals(c.kind)) continue;
+                    JapaneseDictionary.Entry e = c.entry;
+                    if (e == null && c.segments != null && c.segments.size() == 1) e = c.segments.get(0).entry;
+                    return new KanaKanjiConverter.Segment(kana, c.text, "plain", e);
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        return new KanaKanjiConverter.Segment(kana, kana, "plain", null);
+    }
+
+    /** Move the boundary after segment {@code i}: delta −1 gives a kana to the next part, +1 takes one. */
+    private void resizeSegment(KanaKanjiConverter.Candidate base, int i, int delta) {
+        List<KanaKanjiConverter.Segment> segs = new ArrayList<>(base.segments);
+        String here = segs.get(i).reading;
+        String next = i + 1 < segs.size() ? segs.get(i + 1).reading : "";
+        if (delta < 0) {
+            if (here.length() <= 1) return;
+            next = here.charAt(here.length() - 1) + next;
+            here = here.substring(0, here.length() - 1);
+        } else {
+            if (next.isEmpty()) return;
+            here = here + next.charAt(0);
+            next = next.substring(1);
+        }
+        segs.set(i, convertPart(here));
+        if (i + 1 < segs.size()) {
+            if (next.isEmpty()) segs.remove(i + 1);
+            else segs.set(i + 1, convertPart(next));
+        } else if (!next.isEmpty()) segs.add(convertPart(next));
+        useEditedConversion(segs);
+    }
+
+    /** Alternatives for one segment, in place of the full candidate grid. */
+    private void buildSegmentChoices(KanaKanjiConverter.Candidate base, LinearLayout grid) {
+        KanaKanjiConverter.Segment seg = base.segments.get(segFocus);
+        List<String> seen = new ArrayList<>();
+        List<KanaKanjiConverter.Segment> options = new ArrayList<>();
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        if (dict != null) {
+            try {
+                for (KanaKanjiConverter.Candidate c : KanaKanjiConverter.candidates(dict, seg.reading, 32)) {
+                    if (seen.contains(c.text) || "predict".equals(c.kind) || c.reading != null && !c.reading.equals(seg.reading)) continue;
+                    seen.add(c.text);
+                    JapaneseDictionary.Entry e = c.entry;
+                    if (e == null && c.segments != null && c.segments.size() == 1) e = c.segments.get(0).entry;
+                    options.add(new KanaKanjiConverter.Segment(seg.reading, c.text, "plain", e));
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        String hira = seg.reading, kata = Kana.toKatakana(seg.reading);
+        if (!seen.contains(hira)) { seen.add(hira); options.add(new KanaKanjiConverter.Segment(seg.reading, hira, "plain", null)); }
+        if (!seen.contains(kata)) options.add(new KanaKanjiConverter.Segment(seg.reading, kata, "plain", null));
+        int perRow = 4;
+        for (int start = 0; start < options.size(); start += perRow) {
+            LinearLayout row = horizontal();
+            for (int i = start; i < start + perRow; i++) {
+                if (i >= options.size()) { row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1)); continue; }
+                KanaKanjiConverter.Segment option = options.get(i);
+                TextView cell = new TextView(this);
+                cell.setText(option.surface);
+                cell.setTextSize(17);
+                cell.setSingleLine(true);
+                cell.setEllipsize(TextUtils.TruncateAt.END);
+                cell.setGravity(Gravity.CENTER);
+                boolean current = option.surface.equals(seg.surface);
+                cell.setTextColor(keyText);
+                cell.setTypeface(Typeface.DEFAULT, current ? Typeface.BOLD : Typeface.NORMAL);
+                cell.setBackground(keyBackground(current ? pressedColor(keyColor) : keyColor));
+                cell.setOnClickListener(v -> {
+                    feedback();
+                    List<KanaKanjiConverter.Segment> segs = new ArrayList<>(base.segments);
+                    segs.set(segFocus, option);
+                    useEditedConversion(segs);
+                });
+                cell.setOnLongClickListener(v -> {
+                    JapaneseDictionary d = JapaneseEngine.dictionaryIfReady();
+                    if (d == null || learnPanel == null || option.entry == null) return true;
+                    explanationView.setText(option.surface + "  " + option.reading + "  (" + Kana.toRomaji(option.reading) + ")\n"
+                            + JapaneseExplainer.shortGloss(option.entry.gloss));
+                    clearPanelActions();
+                    panelAction("🔊", () -> speak(option.reading));
+                    panelAction("✕", () -> showPanel(false));
+                    showPanel(true);
+                    return true;
+                });
+                row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(-1, dp(keyHeight)));
+        }
+    }
+
     /** All candidates in a grid in place of the keys (the ▾ button). */
     private void buildCandidatePanel() {
         int rows = numberRow ? 5 : 4;
         int total = rows * dp(keyHeight);
+        KanaKanjiConverter.Candidate base = shownConversion();
+        boolean segmented = base != null && base.segments != null && base.segments.size() >= 2;
+        if (!segmented) segFocus = -1;
+        if (segFocus >= (segmented ? base.segments.size() : 0)) segFocus = -1;
+        if (segmented) {
+            buildSegmentBar(base);
+            total -= dp(keyHeight) * 4 / 5;
+        }
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(grid, new ScrollView.LayoutParams(-1, -2));
         int perRow = 4;
-        for (int start = 0; start < jaCandidates.size(); start += perRow) {
+        if (segFocus >= 0) buildSegmentChoices(base, grid);
+        else for (int start = 0; start < jaCandidates.size(); start += perRow) {
             LinearLayout row = horizontal();
             for (int i = start; i < start + perRow; i++) {
                 if (i >= jaCandidates.size()) { row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1)); continue; }

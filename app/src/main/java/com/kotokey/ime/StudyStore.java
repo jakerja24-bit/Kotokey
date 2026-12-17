@@ -32,6 +32,9 @@ final class StudyStore {
         return instance;
     }
 
+    /** Read the deck again from disk (after restoring a backup). */
+    static synchronized void reload(Context c) { instance = null; get(c); }
+
     private StudyStore(Context app) {
         this.app = app;
         File f = new File(app.getFilesDir(), FILE);
