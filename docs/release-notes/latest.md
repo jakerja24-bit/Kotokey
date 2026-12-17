@@ -1,11 +1,23 @@
-# KotoKey v0.9.4 — AI translations that work from the keyboard
+# KotoKey v0.10.0 — More natural translations
 
-versionCode 20 · installs over v0.9.3.
+versionCode 21 · installs over v0.9.x (no need to uninstall).
 
-Android lets its on-device AI (Gemini Nano) answer only the app on screen, and a keyboard never is, so automatic AI translation failed with "Android blocks it for keyboards".
+The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
-- **Tap ✨ on the translation bar** for the AI translation. KotoKey opens an invisible screen for a moment so Android allows the request, then closes it. The keyboard may blink while this happens. The result appears as "✨ AI · …"; tap it to put it in your message.
-- AI answers are remembered for the same text and style, so they're still there when the keyboard comes back.
-- ✨ Explain and ✨ Check in learning mode use the same route.
-- The practice chat (Learn screen) was never affected: it already runs in the foreground.
-- Includes everything from v0.9.2 and v0.9.3: whole-message translation in one piece, and clear AI status and errors.
+**Better translations with no extra download**
+- Japanese leaves out "I" and "you" when they're clear, and so does KotoKey now. The 俺は / 私は at the start of every sentence is gone. 俺が, 俺も and 俺の stay, because they carry meaning.
+- One register for the whole sentence: 興奮していますが… becomes 興奮してるけど… in casual styles, not only the last verb.
+- Figurative English and idioms are translated by their meaning: "sounds good", "doesn't sound right", "a bunch of", "piece of cake", "hit the sack", "running late" and about 90 more.
+- Texting shorthand and common typos are understood: u, r, gonna, idk, tmrw, rn, definately, alot…
+- Emojis stay at the end of their sentence. lol / haha become 笑, and ｗｗｗ / 草 become "lol" in English.
+- No feminine endings (わ, のよ, かしら) in any style.
+- Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
+- The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**New: optional natural-translation model (Settings → Natural translation model)**
+- A one-time 1.6 GB download. It is a small open AI model that reads the whole message and writes it the way a person would text it, in your chosen style. It also improves Japanese → English.
+- It runs fully offline, *inside the keyboard*, so the Gemini Nano foreground problem doesn't apply. It needs Android 12+. 6 GB+ of RAM is recommended.
+- After you pause typing, the bar shows the basic translation (⇄), then switches to **✨ Natural** a few seconds later.
+- It runs in a separate process, so if memory runs low the keyboard keeps working.
+
+**Honest limits:** see [docs/TRANSLATION_ENGINE.md](../TRANSLATION_ENGINE.md) for how this was tested on sentences that were never used for tuning, the scores, and what still goes wrong.

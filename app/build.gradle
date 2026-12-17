@@ -21,8 +21,11 @@ android {
         applicationId 'com.kotokey.ime'
         minSdk 26
         targetSdk 35
-        versionCode 20
-        versionName '0.9.4-smart'
+        versionCode 21
+        versionName '0.10.0'
+    }
+    packaging {
+        jniLibs { pickFirsts += ['**/liblitertlm_jni.so'] }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -37,5 +40,9 @@ dependencies {
     // simply report "not available" and KotoKey keeps its offline features.
     implementation 'com.google.mlkit:genai-prompt:1.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    // Optional natural-translation model (downloaded separately), run offline with LiteRT-LM.
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.1'
     testImplementation 'junit:junit:4.13.2'
+    // Real org.json for unit tests (android.jar only has stubs).
+    testImplementation 'org.json:json:20240303'
 }

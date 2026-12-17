@@ -161,6 +161,12 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private boolean smartTranslation;
     /** Smart mode for the current translation: "" idle, "…" waiting, otherwise why it failed. */
     private String smartState = "";
+    /** The downloadable natural-translation model: "" idle, "…" working, otherwise why it failed. */
+    private String naturalState = "";
+    /** The translation bar shows the natural-translation model's version. */
+    private boolean naturalTranslation;
+    private NaturalModel.Client natural;
+    private Runnable pendingNatural;
     /** AI translations already made, by style + English text, so they survive the round trip. */
     private final java.util.Map<String, String> aiTranslations = new java.util.LinkedHashMap<String, String>(32, .75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> e) { return size() > 40; }
@@ -288,6 +294,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     @Override public void onDestroy() {
         requestVersion++;
         if (pendingTranslate != null) handler.removeCallbacks(pendingTranslate);
+        if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
+        if (natural != null) natural.close();
         dismissKeyPopup();
         dismissAlternates();
         if (enToJa != null) enToJa.close();
@@ -2047,6 +2055,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     /** Which engine made the translation: ✨ AI (on-device Gemini Nano) or ⇄ Basic (offline translator). */
     private String translationLabel() {
         if (smartTranslation) return "✨ AI · ";
+        if (naturalTranslation) return "✨ Natural · ";
+        if (naturalState.equals("…")) return "✨ … · ⇄ ";
+        if (!naturalState.isEmpty()) return "⇄ Basic (✨ " + naturalState + ") · ";
         if (japaneseInput) return "⇄ ";
         if (smartState.equals("…")) return "✨ AI thinking… · ⇄ ";
         if (!smartState.isEmpty()) return "⇄ Basic (✨ failed: " + smartState + ") · ";
@@ -2078,15 +2089,19 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (translator == null) return;
             // The whole message in one piece, so the translation keeps its full context.
             boolean toJapanese = !japaneseInput;
-            TranslationModels.translateLong(translator, source, toJapanese, result -> {
+            TranslationModels.translateMessage(this, translator, source, toJapanese, (result, finished) -> {
                 if (version != requestVersion || translateView == null) return;
                 if (result == null) {
                     translateView.setText("Translation unavailable. Open Setup and check the models.");
                     return;
                 }
                 String ai = toJapanese ? aiTranslations.get(aiKey(source)) : null;
-                latestTranslation = ai != null ? ai : JapaneseStyle.rewrite(this, result, japaneseInput);
+                String nat = aiTranslations.get(naturalKey(source, toJapanese));
+                latestTranslation = ai != null ? ai : nat != null ? nat : finished;
                 smartTranslation = ai != null;
+                naturalTranslation = ai == null && nat != null;
+                naturalState = "";
+                if (ai == null && nat == null) scheduleNatural(source, toJapanese, version);
                 if (!source.equals(aiPending)) smartState = "";   // keep "thinking…" while the AI works on this text
                 latestBasic = result;
                 latestSourceRaw = sourceRaw;
@@ -2104,6 +2119,53 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String aiPending = "";
 
     private String aiKey(String english) { return JapaneseStyle.current(this) + "\n" + english; }
+
+    private String naturalKey(String source, boolean toJapanese) {
+        return "natural\n" + (toJapanese ? JapaneseStyle.current(this) : "en") + "\n" + source;
+    }
+
+    /**
+     * After a typing pause, ask the downloaded natural-translation model (if installed) for a
+     * better translation of the whole message. The basic one stays on screen until it answers;
+     * if it fails or the text changed meanwhile, nothing is replaced.
+     */
+    private void scheduleNatural(String source, boolean toJapanese, long version) {
+        if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
+        if (!NaturalModel.ready(this) || privateField) return;
+        pendingNatural = () -> {
+            if (version != requestVersion || privateField) return;
+            if (natural == null) natural = new NaturalModel.Client(this);
+            final String key = naturalKey(source, toJapanese);
+            final String style = JapaneseStyle.current(this);
+            String prompt;
+            try {
+                TranslationPrompt tp = TranslationPrompt.get(this);
+                prompt = toJapanese ? tp.englishToJapanese(source, style) : tp.japaneseToEnglish(source);
+            } catch (RuntimeException e) {
+                naturalState = "prompt missing"; updateTranslationBar(); return;
+            }
+            naturalState = "…";
+            updateTranslationBar();
+            natural.generate(prompt, (text, error, info) -> {
+                String clean = error == null ? TranslationPrompt.clean(text, source, toJapanese) : null;
+                if (clean != null && toJapanese) clean = JapaneseStyle.noFeminine(clean, style);
+                if (clean != null) aiTranslations.put(key, clean);
+                else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer: " + text);
+                if (version != requestVersion || smartTranslation) return;
+                if (clean != null) {
+                    latestTranslation = clean;
+                    naturalTranslation = true;
+                    naturalState = "";
+                } else {
+                    naturalState = error != null && error.contains("memory") ? "not enough memory"
+                            : error != null ? "model error" : "unclear answer";
+                }
+                renderSuggestions();
+                updateTranslationBar();
+            });
+        };
+        handler.postDelayed(pendingNatural, 700);
+    }
 
     /**
      * ✨ on the translation bar: ask the on-device AI for a natural translation. Android lets it

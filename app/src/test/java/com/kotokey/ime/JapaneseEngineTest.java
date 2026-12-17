@@ -75,7 +75,7 @@ public class JapaneseEngineTest {
     @Test public void restylesTranslations() {
         assertEquals("明日東京に行く。", JapaneseStyle.apply("明日東京に行きます。", "masculine", dict));
         assertEquals("昨日映画を見た。", JapaneseStyle.apply("昨日映画を見ました。", "neutral", dict));
-        assertEquals("俺は疲れてる。", JapaneseStyle.apply("私は疲れています。", "masculine", dict));
+        assertEquals("疲れてる。", JapaneseStyle.apply("私は疲れています。", "masculine", dict));   // Japanese drops 私は
         assertEquals("僕の名前はジェイクだよ。", JapaneseStyle.apply("私の名前はジェイクです。", "romantic", dict));
         assertEquals("今日はとても寒い。", JapaneseStyle.apply("今日はとても寒いです。", "masculine", dict));
         assertEquals("それは本当に面白かった。", JapaneseStyle.apply("それは本当に面白かったです。", "neutral", dict));

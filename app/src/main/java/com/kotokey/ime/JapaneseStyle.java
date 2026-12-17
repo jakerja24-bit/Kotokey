@@ -8,11 +8,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Translation styles for English → Japanese. ML Kit's offline model writes neutral-polite
- * Japanese; these rules then change sentence endings, pronouns and a few set phrases. Verbs
- * are re-conjugated with the dictionary (行きました → 行った), so most sentences come out right,
- * but this is a rule-based restyle, not a second translation: unusual sentences keep the
- * model's wording.
+ * Translation styles for English → Japanese. ML Kit's offline model writes neutral-polite,
+ * pronoun-heavy Japanese ("私は…。私は…。"). These rules make it read like a message:
+ * <ul>
+ *   <li>subject pronouns that Japanese leaves out are dropped (私は, and あなたは in questions);</li>
+ *   <li>every clause gets the same register, not just the last verb
+ *       (興奮していますが → 興奮してるけど, 行きますので → 行くから);</li>
+ *   <li>sentence endings, remaining pronouns and set phrases follow the chosen style;</li>
+ *   <li>feminine endings (わ, のよ, かしら) are never produced.</li>
+ * </ul>
+ * Verbs are re-conjugated with the dictionary (行きました → 行った). This is a restyle of the
+ * model's sentence, not a second translation: word choice stays the model's.
  */
 public final class JapaneseStyle {
     public static final String[] KEYS = {"masculine", "neutral", "casual", "polite", "formal", "romantic"};
@@ -36,9 +42,9 @@ public final class JapaneseStyle {
         phrase("すみません", "ごめん", "ごめん", "ごめんね", "すみません", "申し訳ありません", "ごめんね");
         phrase("ごめんなさい", "ごめん", "ごめん", "ごめんね", "ごめんなさい", "申し訳ありません", "ごめんね");
         phrase("愛しています", "愛してる", "愛してる", "愛してる", "愛しています", "愛しております", "愛してるよ");
-        phrase("大好きです", "大好きだ", "大好き", "大好きだよ", "大好きです", "大好きです", "大好きだよ");
+        phrase("大好きです", "大好き", "大好き", "大好きだよ", "大好きです", "大好きです", "大好きだよ");
         phrase("会いたいです", "会いたい", "会いたい", "会いたいな", "会いたいです", "お会いしたいです", "会いたいな");
-        phrase("元気ですか", "元気か", "元気？", "元気？", "お元気ですか", "お元気でいらっしゃいますか", "元気？");
+        phrase("元気ですか", "元気？", "元気？", "元気？", "お元気ですか", "お元気でいらっしゃいますか", "元気？");
         phrase("何をしていますか", "何してる", "何してる", "何してるの", "何をしていますか", "何をなさっていますか", "何してるの");
     }
 
@@ -94,15 +100,17 @@ public final class JapaneseStyle {
     private static String sentence(String body, String end, String style, JapaneseDictionary dict) {
         if (body.isEmpty()) return end;
         int si = index(style);
-        String core = body;
+        String core = dropSubject(body, end);
         String phrase = phraseFor(core, si);
         if (phrase == null && core.endsWith("か")) phrase = phraseFor(core.substring(0, core.length() - 1), si);
         if (phrase != null) {
             if (phrase.endsWith("？")) return phrase + end.replaceFirst("^[？?]", "");
             return phrase + end;
         }
-        String result = plainStyle(style) ? toPlain(core, style, dict) : toPolite(core, style, dict);
+        String result = plainStyle(style)
+                ? toPlain(plainClauses(core, style, dict), style, dict) : toPolite(core, style, dict);
         result = pronouns(result, style);
+        result = noFeminine(result, style);
         if (style.equals("formal")) result = result.replace("すみません", "申し訳ありません");
         return result + end;
     }
@@ -112,9 +120,104 @@ public final class JapaneseStyle {
         return row == null ? null : row[styleIndex];
     }
 
+    // ----- Pronoun dropping --------------------------------------------------------------------
+
+    private static final java.util.regex.Pattern FIRST_PERSON_TOPIC =
+            java.util.regex.Pattern.compile("^(私|わたし|僕|俺|あたし)(たち|達)?は、?");
+    private static final java.util.regex.Pattern SECOND_PERSON_TOPIC =
+            java.util.regex.Pattern.compile("^(あなた|君|きみ)は、?");
+
+    /**
+     * Japanese leaves out "I" and, in questions, "you" when context makes them clear. ML Kit
+     * writes 私は at the start of nearly every sentence; drop it (but keep 私が, 私も, 私の, which
+     * carry meaning, and keep the word when nothing else would be left).
+     */
+    static String dropSubject(String body, String end) {
+        java.util.regex.Matcher m = FIRST_PERSON_TOPIC.matcher(body);
+        if (m.find() && body.length() - m.end() >= 2) return body.substring(m.end());
+        boolean question = end.contains("？") || end.contains("?") || body.endsWith("か");
+        m = SECOND_PERSON_TOPIC.matcher(body);
+        if (question && m.find() && body.length() - m.end() >= 2) return body.substring(m.end());
+        return body;
+    }
+
+    // ----- Clause-level register ---------------------------------------------------------------
+
+    private static final java.util.regex.Pattern POLITE_CLAUSE = java.util.regex.Pattern.compile(
+            "(ませんでした|ました|ません|ます|でした|です)(が|けれども|けれど|けど|ので|から|し|、)");
+
+    /**
+     * Make clauses before the last one plain too: ML Kit keeps them polite
+     * (楽しいですが、…), which mixes registers inside one sentence.
+     */
+    static String plainClauses(String s, String style, JapaneseDictionary dict) {
+        java.util.regex.Matcher m = POLITE_CLAUSE.matcher(s);
+        StringBuilder out = new StringBuilder();
+        int start = 0;
+        while (m.find()) {
+            if (m.end() >= s.length()) break;       // the final ending is handled by toPlain
+            String clause = s.substring(start, m.end(1));
+            String plain = plainClause(clause, style, dict);
+            if (plain == null) { out.append(s, start, m.end()); start = m.end(); continue; }
+            String conj = m.group(2);
+            switch (conj) {
+                case "が": case "けれども": case "けれど": conj = "けど"; break;
+                case "ので": conj = "から"; break;
+                default: break;
+            }
+            out.append(plain).append(conj);
+            start = m.end();
+        }
+        out.append(s.substring(start));
+        return out.toString();
+    }
+
+    /** One polite clause → plain, with no sentence-final particles; null if not recognised. */
+    private static String plainClause(String s, String style, JapaneseDictionary dict) {
+        if (s.endsWith("ます") || s.endsWith("ました") || s.endsWith("ません") || s.endsWith("ませんでした")) {
+            return replaceFinalVerb(s, dict, true, style);
+        }
+        String[][] copula = {
+            {"ではありませんでした", "じゃなかった"}, {"じゃありませんでした", "じゃなかった"},
+            {"ではありません", "じゃない"}, {"じゃありません", "じゃない"}, {"でした", "だった"},
+        };
+        for (String[] c : copula) if (s.endsWith(c[0])) return s.substring(0, s.length() - c[0].length()) + c[1];
+        if (s.endsWith("です")) {
+            String before = s.substring(0, s.length() - 2);
+            if (endsWithAdjective(before, dict) || before.endsWith("ない") || before.endsWith("たい")
+                    || before.endsWith("た")) return before;
+            return before + "だ";
+        }
+        return null;
+    }
+
+    // ----- No feminine endings ----------------------------------------------------------------
+
+    /** Feminine sentence endings are not used unless a style asks for them (none does). */
+    static String noFeminine(String s, String style) {
+        boolean masculine = style.equals("masculine");
+        String[][] endings = {
+            {"かしら", "かな"}, {"だわね", "だね"}, {"わね", "ね"}, {"わよ", "よ"}, {"だわ", "だ"},
+            {"のよね", "よね"}, {"のよ", masculine ? "んだ" : "の"},
+        };
+        for (String[] e : endings) if (s.endsWith(e[0])) { s = s.substring(0, s.length() - e[0].length()) + e[1]; break; }
+        return s.replace("あたし", style.equals("masculine") ? "俺" : style.equals("romantic") ? "僕" : "私");
+    }
+
     // ----- Polite → plain ---------------------------------------------------------------------
 
     private static String toPlain(String s, String style, JapaneseDictionary dict) {
+        // Polite ending + particle (いいですね, 行きますよ, 楽しかったですよね): restyle the
+        // ending, keep the particle.
+        java.util.regex.Matcher tail = java.util.regex.Pattern
+                .compile("(です|ます|ました|ません|でした)(よね|ね|よ)$").matcher(s);
+        if (tail.find()) {
+            String head = s.substring(0, tail.end(1));
+            String plain = plainClause(head, style, dict);
+            if (plain != null) {
+                return plain + tail.group(2);
+            }
+        }
         boolean masculine = style.equals("masculine");
         boolean soft = style.equals("casual") || style.equals("romantic");
         // Questions: drop the polite か and let the rising ？ carry it (masculine keeps か for "-か？").

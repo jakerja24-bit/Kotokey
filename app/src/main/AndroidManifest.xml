@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The natural-translation runtime is only used on Android 12+ (checked at run time). -->
+    <uses-sdk tools:overrideLibrary="com.google.ai.edge.litertlm" />
     <!-- Used to download ML Kit language models. Text translation runs on the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Voice typing (🎤). Asked for only when you first use it. -->
@@ -42,6 +45,14 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:launchMode="singleInstance" />
+        <!-- GPU acceleration for the natural-translation model, where the phone has it. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <!-- The optional natural-translation model runs in its own process, so it can never crash the keyboard. -->
+        <service
+            android:name=".LlmService"
+            android:exported="false"
+            android:process=":llm" />
         <receiver android:name=".StudyReminder" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

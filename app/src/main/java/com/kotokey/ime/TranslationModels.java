@@ -18,6 +18,29 @@ final class TranslationModels {
     }
     private TranslationModels() {}
 
+    /** Result of {@link #translateMessage}: the model's raw text and the finished translation. */
+    interface MessageDone { void accept(String basic, String finished); }
+
+    /**
+     * The full offline pipeline for one message:
+     * shorthand, typo and idiom clean-up ({@link TranslationPrep}) → ML Kit → style rules
+     * ({@link JapaneseStyle}) or English polish → emojis put back where they were.
+     * {@code done} gets (null, null) if the model failed.
+     */
+    static void translateMessage(android.content.Context context, Translator translator, String text,
+                                 boolean toJapanese, MessageDone done) {
+        TranslationPrep.Prepared prepared = TranslationPrep.protect(text, !toJapanese);
+        if (prepared.onlySymbols) { done.accept(text, text); return; }
+        String source = toJapanese ? TranslationPrep.normalizeEnglish(prepared.text)
+                : TranslationPrep.normalizeJapanese(prepared.text);
+        translateLong(translator, source, toJapanese, result -> {
+            if (result == null) { done.accept(null, null); return; }
+            String styled = toJapanese ? JapaneseStyle.rewrite(context, result, false)
+                    : TranslationPrep.polishEnglish(result);
+            done.accept(TranslationPrep.restore(result, prepared), TranslationPrep.restore(styled, prepared));
+        });
+    }
+
     /**
      * Translate a whole message in one request ({@link TranslationText#CHUNK} covers every message
      * the keyboard translates, so nothing is split and the context stays intact).

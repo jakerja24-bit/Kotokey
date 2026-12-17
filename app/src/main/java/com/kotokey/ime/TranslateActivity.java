@@ -43,7 +43,7 @@ public final class TranslateActivity extends Activity {
             output.setText("Download both language models in KotoKey Setup first."); return;
         }
         output.setText("Translating locally…");
-        TranslationModels.translateLong(translator, source, !japanese, t ->
+        TranslationModels.translateMessage(this, translator, source, !japanese, (basic, t) ->
                 output.setText(t != null ? t : "Offline translation failed. Check your language models."));
     }
     @Override protected void onDestroy(){ if(translator!=null) translator.close(); super.onDestroy(); }

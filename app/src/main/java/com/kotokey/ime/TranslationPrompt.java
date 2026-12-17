@@ -1,0 +1,104 @@
+package com.kotokey.ime;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Builds the prompt for AI translation from {@code assets/translation_prompt.json}. The same file
+ * drives the model evaluation in {@code tools/translation_eval}, so what was measured there is
+ * exactly what the phone sends.
+ */
+public final class TranslationPrompt {
+    private final JSONObject root;
+
+    TranslationPrompt(String json) throws Exception { root = new JSONObject(json); }
+
+    private static TranslationPrompt cached;
+
+    static synchronized TranslationPrompt get(android.content.Context context) {
+        if (cached == null) {
+            try (InputStream in = context.getAssets().open("translation_prompt.json")) {
+                cached = new TranslationPrompt(read(in));
+            } catch (Exception e) {
+                throw new IllegalStateException("translation_prompt.json is missing or broken", e);
+            }
+        }
+        return cached;
+    }
+
+    static String read(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    /** English → Japanese prompt in the given style (a key of {@link JapaneseStyle#KEYS}). */
+    public String englishToJapanese(String text, String style) {
+        try {
+            JSONObject styles = root.getJSONObject("styles");
+            JSONObject s = styles.has(style) ? styles.getJSONObject(style) : styles.getJSONObject("masculine");
+            StringBuilder b = new StringBuilder("You translate English text messages into Japanese.\n\n");
+            JSONArray rules = root.getJSONArray("en_ja_rules");
+            for (int i = 0; i < rules.length(); i++) b.append("- ").append(rules.getString(i)).append('\n');
+            b.append("\nStyle: ").append(s.getString("desc")).append("\n\nExamples:\n");
+            JSONArray ex = s.getJSONArray("examples");
+            for (int i = 0; i < ex.length(); i++) {
+                JSONArray pair = ex.getJSONArray(i);
+                b.append("English: ").append(pair.getString(0)).append('\n')
+                 .append("Japanese: ").append(pair.getString(1)).append("\n\n");
+            }
+            b.append("English: ").append(text.trim()).append("\nJapanese:");
+            return b.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Japanese → English prompt. */
+    public String japaneseToEnglish(String text) {
+        try {
+            StringBuilder b = new StringBuilder("You translate Japanese text messages into English.\n\n");
+            JSONArray rules = root.getJSONArray("ja_en_rules");
+            for (int i = 0; i < rules.length(); i++) b.append("- ").append(rules.getString(i)).append('\n');
+            b.append("\nExamples:\n");
+            JSONArray ex = root.getJSONArray("ja_en_examples");
+            for (int i = 0; i < ex.length(); i++) {
+                JSONArray pair = ex.getJSONArray(i);
+                b.append("Japanese: ").append(pair.getString(0)).append('\n')
+                 .append("English: ").append(pair.getString(1)).append("\n\n");
+            }
+            b.append("Japanese: ").append(text.trim()).append("\nEnglish:");
+            return b.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * The model's answer → the translation: first answer only, no labels or quotes. Returns null
+     * when the answer is unusable (empty, wrong language, or much shorter than the source).
+     */
+    public static String clean(String answer, String source, boolean toJapanese) {
+        if (answer == null) return null;
+        String out = answer.trim();
+        out = out.split("\\n\\s*(English|Japanese|英語|日本語)\\s*[:：]", 2)[0];
+        out = out.replaceFirst("^(Japanese|English|日本語|英語)\\s*[:：]\\s*", "").trim();
+        out = out.replaceAll("^[「\"'“]+|[」\"'”]+$", "").trim();
+        if (out.isEmpty()) return null;
+        boolean hasJapanese = Kana.isJapanese(out);
+        if (toJapanese && !hasJapanese) return null;
+        if (!toJapanese && out.matches("(?s).*[\\u3040-\\u30ff].*")) return null;
+        int srcLen = source.trim().length();
+        // Japanese is about half as long as English; much shorter means the model dropped content.
+        double ratio = toJapanese ? 0.18 : 0.6;
+        if (srcLen > 20 && out.length() < srcLen * ratio) return null;
+        if (out.length() > srcLen * (toJapanese ? 3 : 6) + 40) return null;   // rambling
+        return out;
+    }
+
+}

@@ -106,6 +106,8 @@ public final class MainActivity extends Activity {
 
         ui.card();
         ui.row("Smart mode ✨", Smart.describe(Smart.status()) , () -> page(this::smartPage, true));
+        ui.row("Natural translation model", NaturalModel.supported() ? NaturalModel.describe(this)
+                : "Needs Android 12 or newer", () -> page(this::naturalPage, true));
         ui.row("Typing", "Glide typing, autocorrect, auto-capitals, gestures", () -> page(this::typingPage, true));
         ui.row("Japanese & dictionaries", "Kana–kanji conversion, offline dictionary packs", () -> page(japanese, true));
         ui.row("Translation", "Live translation, translation style, floating bubble", () -> page(this::translationPage, true));
@@ -324,6 +326,57 @@ public final class MainActivity extends Activity {
         ui.note("Smart mode uses Gemini Nano through Android AICore, which comes with recent flagship phones (for example Galaxy S24/S25 series and Pixel 8/9/10). "
                 + "It is free, works offline and is private. On other phones this page says \"not available\" and KotoKey keeps working with its offline features: "
                 + "the translation model, rule-based styles and the built-in grammar notes.");
+    }
+
+    // ----- Natural translation model ----------------------------------------------------------
+
+    private void naturalPage() {
+        ui.clear();
+        ui.header("Natural translation", "Optional offline AI model · works on most phones");
+        ui.card();
+        if (!NaturalModel.supported()) {
+            ui.note("This model needs Android 12 or newer on a 64-bit phone. KotoKey keeps using the built-in translator with its clean-up rules.");
+            return;
+        }
+        TextView status = ui.note("Status: " + NaturalModel.describe(this));
+        ui.switchRow("Use it for translations", "After you pause typing, the translation bar switches to ✨ Natural",
+                NaturalModel.enabled(this), on -> NaturalModel.setEnabled(this, on));
+        TextView action = ui.valueRow(NaturalModel.installed(this) ? "Delete model" : "Download model",
+                NaturalModel.NAME + " · " + (NaturalModel.SIZE / 1_000_000) + " MB, Wi-Fi recommended",
+                NaturalModel.installed(this) ? "Delete" : "Download", null);
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (isFinishing()) return;
+            status.setText("Status: " + NaturalModel.describe(this));
+            action.setText(NaturalModel.installed(this) ? "Delete" : NaturalModel.describe(this).startsWith("Downloading") ? "Cancel" : "Download");
+            if (NaturalModel.describe(this).startsWith("Downloading")) status.postDelayed(tick[0], 1000);
+        };
+        ((View) action.getParent()).setOnClickListener(v -> {
+            if (NaturalModel.installed(this)) {
+                NaturalModel.delete(this);
+            } else if (NaturalModel.describe(this).startsWith("Downloading")) {
+                NaturalModel.cancel(this);
+            } else {
+                int ram = NaturalModel.ramGb(this);
+                if (ram > 0 && ram < NaturalModel.MIN_RAM_GB)
+                    Toast.makeText(this, "This phone has about " + ram + " GB of memory; the model may be slow or stop. You can delete it any time.", Toast.LENGTH_LONG).show();
+                NaturalModel.download(this);
+            }
+            status.postDelayed(tick[0], 300);
+        });
+        tick[0].run();
+
+        ui.category("What it does");
+        ui.card();
+        ui.note("The built-in translator works word by word, so casual messages can sound stiff or literal. "
+                + "This model reads your whole message and rewrites it the way a person would text it, in your chosen style, "
+                + "and it also improves Japanese → English. It runs completely on your phone, also inside the keyboard; nothing is sent anywhere.\n\n"
+                + "It takes a few seconds per message (faster on phones with a strong GPU). Until it answers, the bar shows the basic translation, "
+                + "marked ⇄. The model runs in a separate process, so if your phone runs low on memory the keyboard keeps working.");
+        ui.category("Limits");
+        ui.card();
+        ui.note("It is a small model: it can still pick an odd word, miss a rare idiom or mix up who did what in long messages. "
+                + "Check important messages. See docs/TRANSLATION_ENGINE.md in the project for test results.");
     }
 
     // ----- Backup ------------------------------------------------------------------------------
