@@ -315,7 +315,8 @@ public final class MainActivity extends Activity {
 
         ui.category("What it adds");
         ui.card();
-        ui.note("• Translations: rewrites the translation bar's Japanese naturally in your chosen style (Masculine, Casual, Polite…).\n"
+        ui.note("• Translations: tap ✨ on the translation bar for a natural translation in your chosen style (Masculine, Casual, Polite…). "
+                + "Android lets the AI answer only the app on screen, so KotoKey opens an invisible screen for a moment; the keyboard may blink.\n"
                 + "• Learning mode: ✨ Explain gives a teacher-style grammar explanation; ✨ Check corrects your Japanese.\n"
                 + "• Practice chat: talk with Koto, an AI partner, at your level (Learn Japanese → Practice chat).");
         ui.category("Which phones");

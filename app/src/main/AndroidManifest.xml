@@ -33,6 +33,15 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:label="Learn Japanese" />
+        <!-- Invisible: lets the on-device AI answer the keyboard (it only serves foreground apps). -->
+        <activity
+            android:name=".SmartActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance" />
         <receiver android:name=".StudyReminder" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

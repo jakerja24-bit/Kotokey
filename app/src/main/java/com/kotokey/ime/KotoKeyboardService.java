@@ -159,9 +159,12 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String latestTranslation = "";
     /** The translation bar shows Smart mode's (on-device AI) version. */
     private boolean smartTranslation;
-    private Runnable pendingSmart;
     /** Smart mode for the current translation: "" idle, "…" waiting, otherwise why it failed. */
     private String smartState = "";
+    /** AI translations already made, by style + English text, so they survive the round trip. */
+    private final java.util.Map<String, String> aiTranslations = new java.util.LinkedHashMap<String, String>(32, .75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> e) { return size() > 40; }
+    };
 
     // Gboard-style typing state.
     private final List<KeyView> letterKeys = new ArrayList<>();
@@ -1865,6 +1868,12 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (translateView.getParent() instanceof android.view.ViewGroup)
                 ((android.view.ViewGroup) translateView.getParent()).removeView(translateView);
             suggestionsContainer.addView(translateView, new LinearLayout.LayoutParams(0, -1, 1));
+            if (!japaneseInput && Smart.ready(this) && !smartTranslation) {
+                TextView ai = toolbarButton("✨", stripText);
+                ai.setTextSize(16);
+                ai.setOnClickListener(v -> { feedback(); requestAiTranslation(); });
+                suggestionsContainer.addView(ai, new LinearLayout.LayoutParams(dp(36), -1));
+            }
             TextView explain = toolbarButton("?", stripText);
             suggestionsContainer.addView(explain, new LinearLayout.LayoutParams(dp(32), -1));
             explain.setOnClickListener(v -> toggleExplanation());
@@ -2039,8 +2048,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String translationLabel() {
         if (smartTranslation) return "✨ AI · ";
         if (japaneseInput) return "⇄ ";
-        if (smartState.equals("…")) return "⇄ Basic (✨ AI thinking…) · ";
-        if (!smartState.isEmpty()) return "⇄ Basic (✨ AI failed: " + smartState + ") · ";
+        if (smartState.equals("…")) return "✨ AI thinking… · ⇄ ";
+        if (!smartState.isEmpty()) return "⇄ Basic (✨ failed: " + smartState + ") · ";
         return "⇄ Basic · ";
     }
 
@@ -2075,61 +2084,62 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     translateView.setText("Translation unavailable. Open Setup and check the models.");
                     return;
                 }
-                latestTranslation = JapaneseStyle.rewrite(this, result, japaneseInput);
-                smartTranslation = false;
-                smartState = "";
+                String ai = toJapanese ? aiTranslations.get(aiKey(source)) : null;
+                latestTranslation = ai != null ? ai : JapaneseStyle.rewrite(this, result, japaneseInput);
+                smartTranslation = ai != null;
+                if (!source.equals(aiPending)) smartState = "";   // keep "thinking…" while the AI works on this text
+                latestBasic = result;
                 latestSourceRaw = sourceRaw;
                 latestSourceTrim = source;
                 updateTranslationBar();
                 if (explaining) updateExplanation();
-                if (toJapanese) queueSmartRestyle(version, source, result);
             });
         };
         // Long messages wait a little longer for a typing pause before translating everything again.
         handler.postDelayed(pendingTranslate, Math.min(600, 170 + source.length() / 3));
     }
 
+    private String latestBasic = "";
+    /** English text the AI is translating right now ("" when idle). */
+    private String aiPending = "";
+
+    private String aiKey(String english) { return JapaneseStyle.current(this) + "\n" + english; }
+
     /**
-     * Smart mode: once typing pauses, ask the on-device AI for a natural translation in the
-     * chosen style. The rule-based version stays on screen until (and unless) it answers.
+     * ✨ on the translation bar: ask the on-device AI for a natural translation. Android lets it
+     * answer only the foreground app, so this goes through a moment-long invisible screen.
      */
-    private void queueSmartRestyle(long version, String english, String draft) {
-        if (pendingSmart != null) handler.removeCallbacks(pendingSmart);
-        if (privateField || !Smart.ready(this)) return;
-        pendingSmart = () -> {
-            if (version != requestVersion) return;
-            smartState = "…";
-            updateTranslationBar();
-            boolean[] answered = {false};
-            // Don't leave "thinking…" up forever if the model never answers.
-            handler.postDelayed(() -> {
-                if (answered[0] || version != requestVersion) return;
-                Smart.noteError(this, "translate", "no answer after 30 s");
-                smartState = "no answer";
-                updateTranslationBar();
-            }, 30000);
-            Smart.restyle(english, draft, JapaneseStyle.current(this), new SmartCallback() {
-                @Override public void onResult(String text) {
-                    answered[0] = true;
-                    if (version != requestVersion || translateView == null || japaneseInput) return;
+    private void requestAiTranslation() {
+        if (japaneseInput || latestSourceTrim.isEmpty() || privateField) return;
+        final String english = latestSourceTrim, draft = latestBasic.isEmpty() ? latestTranslation : latestBasic;
+        String cached = aiTranslations.get(aiKey(english));
+        if (cached != null) { latestTranslation = cached; smartTranslation = true; renderSuggestions(); updateTranslationBar(); return; }
+        if (!aiPending.isEmpty()) return;
+        aiPending = english;
+        smartState = "…";
+        updateTranslationBar();
+        final String style = JapaneseStyle.current(this);
+        SmartActivity.start(this, done -> Smart.restyle(english, draft, style, new SmartCallback() {
+            @Override public void onResult(String text) {
+                aiTranslations.put(style + "\n" + english, text);
+                done.run();
+                aiPending = "";
+                smartState = "";
+                if (english.equals(latestSourceTrim) && !japaneseInput) {
                     latestTranslation = text;
                     smartTranslation = true;
-                    smartState = "";
-                    updateTranslationBar();
-                    if (explaining) updateExplanation();
                 }
-                @Override public void onError(String message) {
-                    // Keep the basic translation, but say why the AI didn't replace it.
-                    answered[0] = true;
-                    Smart.noteError(KotoKeyboardService.this, "translate", message);
-                    if (version != requestVersion || translateView == null) return;
-                    smartState = Smart.shortReason(message);
-                    updateTranslationBar();
-                }
-                @Override public boolean wanted() { return version == requestVersion; }
-            });
-        };
-        handler.postDelayed(pendingSmart, 650);
+                renderSuggestions();
+                updateTranslationBar();
+            }
+            @Override public void onError(String message) {
+                done.run();
+                aiPending = "";
+                Smart.noteError(KotoKeyboardService.this, "translate", message);
+                smartState = Smart.shortReason(message);
+                updateTranslationBar();
+            }
+        }));
     }
 
     private void onTranslationTap() {
@@ -2192,24 +2202,28 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private void smartExplain(String japanese, String english) {
         if (explanationView == null) return;
         explanationView.setText("✨ Thinking…");
-        Smart.explain(japanese, english, new SmartCallback() {
+        SmartActivity.start(this, done -> Smart.explain(japanese, english, new SmartCallback() {
             @Override public void onResult(String text) {
+                done.run();
                 if (explanationView == null) return;
                 explanationView.setText("✨ " + japanese + "\n" + text);
                 explanationView.scrollTo(0, 0);
             }
             @Override public void onError(String message) {
-                if (explanationView != null) explanationView.setText("✨ Couldn't explain right now (" + message + ")");
+                done.run();
+                Smart.noteError(KotoKeyboardService.this, "explain", message);
+                if (explanationView != null) explanationView.setText("✨ Couldn't explain right now (" + Smart.shortReason(message) + ")");
             }
-        });
+        }));
     }
 
     /** Smart mode: check the Japanese just typed and offer the corrected version. */
     private void smartCheck(String japanese) {
         if (explanationView == null) return;
         explanationView.setText("✨ Checking " + japanese + "…");
-        Smart.correct(japanese, new SmartCallback() {
+        SmartActivity.start(this, done -> Smart.correct(japanese, new SmartCallback() {
             @Override public void onResult(String text) {
+                done.run();
                 if (explanationView == null) return;
                 explanationView.setText("✨ " + text);
                 explanationView.scrollTo(0, 0);
@@ -2224,9 +2238,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 panelAction("✕", () -> showPanel(false));
             }
             @Override public void onError(String message) {
-                if (explanationView != null) explanationView.setText("✨ Couldn't check right now (" + message + ")");
+                done.run();
+                Smart.noteError(KotoKeyboardService.this, "check", message);
+                if (explanationView != null) explanationView.setText("✨ Couldn't check right now (" + Smart.shortReason(message) + ")");
             }
-        });
+        }));
     }
 
     private void replaceBefore(String old, String replacement) {

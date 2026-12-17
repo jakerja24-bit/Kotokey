@@ -111,7 +111,7 @@ final class Smart {
     static String shortReason(String message) {
         if (message == null) return "no answer";
         String m = message.toLowerCase(java.util.Locale.ROOT);
-        if (m.contains("background") || m.contains("foreground")) return "Android blocks it for keyboards";
+        if (m.contains("background") || m.contains("foreground")) return "Android allowed only the app on screen";
         if (m.contains("busy") || m.contains("quota") || m.contains("rate")) return "busy, try again";
         if (m.contains("incomplete")) return "answer was cut short";
         if (m.contains("unclear")) return "unclear answer";
