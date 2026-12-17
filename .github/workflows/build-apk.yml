@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
@@ -26,17 +28,14 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Extract KotoKey
-        run: unzip -q KotoKey-v0.6-gboard-typing-source.zip -d src
-
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build APK
-        working-directory: src/KotoKey
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Test and build APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: KotoKey-APK
-          path: src/KotoKey/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

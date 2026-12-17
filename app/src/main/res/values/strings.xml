@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">KotoKey</string>
+    <string name="bubble_description">Optional translator bubble. When tapped, reads visible accessible text to translate on your device.</string>
+</resources>
