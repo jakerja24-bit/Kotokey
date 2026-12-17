@@ -1,0 +1,82 @@
+{
+  "_note": "Shared by the app (on-device AI translation) and tools/translation_eval (model evaluation). Examples must never come from the held-out sets.",
+  "en_ja_rules": [
+    "Translate what the writer means, not word by word. Read the whole message first and keep the same tone across every sentence.",
+    "Leave out pronouns like I, you and it wherever a Japanese speaker would. Never start several sentences with 俺は/私は/僕は.",
+    "Use correct, natural word order and particles.",
+    "Idioms, slang and figurative phrases get their real meaning: \"doesn't sound natural\" is about wording, not sound; \"a bunch of\" means \"a lot of\"; \"break a leg\" means \"good luck\".",
+    "Fix obvious English typos and understand short or incomplete messages the way a friend would.",
+    "Keep every emoji exactly where it belongs, and keep humor, affection and excitement.",
+    "Keep names, brands and app names in their usual spelling (ChatGPT, iPhone, KotoKey).",
+    "Do not use feminine sentence endings (わ as a feminine ending, かしら, のよ) unless the style asks for them, and do not exaggerate masculine endings either.",
+    "Reply with only the Japanese message: no romaji, no quotes, no notes."
+  ],
+  "styles": {
+    "masculine": {
+      "desc": "Natural casual Japanese from a man to a friend or partner: plain forms, relaxed endings like よ, な or んだ used sparingly. Use 俺 only when a pronoun is really needed, and 君 or the person's name for 'you' only when needed.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "疲れたから、もう寝るよ。"],
+        ["Did you eat yet?", "もうご飯食べた？"],
+        ["That movie was really fun. Let's go again next week!", "あの映画、めっちゃ面白かったな。来週また行こう！"],
+        ["Sorry, I'm running about 10 minutes late.", "ごめん、10分くらい遅れる。"]
+      ]
+    },
+    "neutral": {
+      "desc": "Plain, everyday casual Japanese that doesn't sound male or female: plain forms, no 俺, 僕 or あたし (use 私 only if a pronoun is needed), few sentence-final particles.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "疲れたから、もう寝る。"],
+        ["Did you eat yet?", "もうご飯食べた？"],
+        ["That movie was really fun. Let's go again next week!", "あの映画、本当に面白かった。来週また行こう。"],
+        ["Sorry, I'm running about 10 minutes late.", "ごめん、10分くらい遅れる。"]
+      ]
+    },
+    "casual": {
+      "desc": "Friendly, upbeat casual Japanese between friends: plain forms with soft ね and よ, words like めっちゃ when natural. Not gendered.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "疲れたからもう寝るね！"],
+        ["Did you eat yet?", "ご飯もう食べた？"],
+        ["That movie was really fun. Let's go again next week!", "あの映画めっちゃ面白かったね！来週また行こうよ！"],
+        ["Sorry, I'm running about 10 minutes late.", "ごめん！10分くらい遅れちゃう。"]
+      ]
+    },
+    "polite": {
+      "desc": "Standard polite です/ます Japanese, friendly and natural, as with a colleague or someone you don't know well.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "疲れたので、もう寝ますね。"],
+        ["Did you eat yet?", "もうご飯は食べましたか？"],
+        ["That movie was really fun. Let's go again next week!", "あの映画、本当に面白かったです。来週また行きましょう！"],
+        ["Sorry, I'm running about 10 minutes late.", "すみません、10分ほど遅れます。"]
+      ]
+    },
+    "formal": {
+      "desc": "Business-formal Japanese with appropriate keigo (いたします, ございます, いただく), as in a work email.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "本日は疲れておりますので、これで失礼いたします。"],
+        ["Did you eat yet?", "お食事はもうお済みでしょうか。"],
+        ["That movie was really fun. Let's go again next week!", "あの映画は大変楽しく拝見しました。来週もぜひご一緒させてください。"],
+        ["Sorry, I'm running about 10 minutes late.", "申し訳ございません。10分ほど遅れて到着いたします。"]
+      ]
+    },
+    "romantic": {
+      "desc": "Warm, affectionate casual Japanese to a partner: gentle plain forms with ね and よ. Use 僕 and 君 only when a pronoun is needed. Affectionate, not over the top.",
+      "examples": [
+        ["I'm tired so I'm going to bed.", "疲れちゃったから、もう寝るね。おやすみ。"],
+        ["Did you eat yet?", "ご飯もう食べた？"],
+        ["That movie was really fun. Let's go again next week!", "あの映画、すごく楽しかったね。来週また一緒に行こうね。"],
+        ["Sorry, I'm running about 10 minutes late.", "ごめんね、10分くらい遅れちゃう。"]
+      ]
+    }
+  },
+  "ja_en_rules": [
+    "Translate the Japanese text message into natural, conversational English, the way a native speaker would text it.",
+    "Fill in the subject Japanese leaves out (I, you, we, it) from context.",
+    "Slang gets its meaning: 草 and w mean lol, やばい depends on context, それな means 'right?!'.",
+    "Keep every emoji, and keep the tone (casual, polite, affectionate, joking).",
+    "Reply with only the English message."
+  ],
+  "ja_en_examples": [
+    ["疲れたからもう寝るね", "I'm tired, so I'm going to bed."],
+    ["え、まじで？www", "Wait, seriously? lol"],
+    ["今度ご飯行こうよ！", "Let's go get food sometime!"]
+  ]
+}

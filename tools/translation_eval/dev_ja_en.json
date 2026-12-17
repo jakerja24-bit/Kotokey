@@ -1,0 +1,8 @@
+{
+  "items": [
+    {"id": "dj01", "ja": "ありがとう！助かった", "ref": "Thanks! That really helped."},
+    {"id": "dj02", "ja": "ちょっと待ってて、すぐ行く", "ref": "Wait a sec, I'll be right there."},
+    {"id": "dj03", "ja": "まじで？やばいね笑", "ref": "Seriously? That's crazy lol"},
+    {"id": "dj04", "ja": "楽しみにしてるね！", "ref": "I'm looking forward to it!"}
+  ]
+}

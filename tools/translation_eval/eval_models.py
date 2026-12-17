@@ -1,0 +1,143 @@
+"""
+Translate the dev and held-out sets with candidate offline models and write a report.
+
+Runs on GitHub Actions (CPU) via .github/workflows/translation-eval.yml, because model
+downloads are not possible from the development sandbox. The LLM prompt is built from
+app/src/main/assets/translation_prompt.json exactly as the app builds it
+(TranslationPrompt.java), so the results reflect what the phone would produce.
+
+Usage: python eval_models.py --models qwen1.5b,qwen3b,fugumt --out results
+"""
+import argparse, json, os, re, time, unicodedata
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROMPT = json.load(open(os.path.join(HERE, "../../app/src/main/assets/translation_prompt.json"), encoding="utf-8"))
+
+MODELS = {
+    "qwen1.5b": ("llm", "Qwen/Qwen2.5-1.5B-Instruct"),   # ships as an optional on-device pack (LiteRT-LM)
+    "qwen3b":   ("llm", "Qwen/Qwen2.5-3B-Instruct"),     # reference: is a bigger model worth it?
+    "fugumt":   ("mt",  "staka/fugumt-en-ja"),           # dedicated EN→JA translation model (Marian)
+}
+
+
+def en_ja_prompt(text, style):
+    s = PROMPT["styles"].get(style, PROMPT["styles"]["masculine"])
+    lines = ["You translate English text messages into Japanese.", ""]
+    lines += ["- " + r for r in PROMPT["en_ja_rules"]]
+    lines += ["", "Style: " + s["desc"], "", "Examples:"]
+    for en, ja in s["examples"]:
+        lines += ["English: " + en, "Japanese: " + ja, ""]
+    lines += ["English: " + text.strip(), "Japanese:"]
+    return "\n".join(lines)
+
+
+def ja_en_prompt(text):
+    lines = ["You translate Japanese text messages into English.", ""]
+    lines += ["- " + r for r in PROMPT["ja_en_rules"]]
+    lines += ["", "Examples:"]
+    for ja, en in PROMPT["ja_en_examples"]:
+        lines += ["Japanese: " + ja, "English: " + en, ""]
+    lines += ["Japanese: " + text.strip(), "English:"]
+    return "\n".join(lines)
+
+
+def clean(out):
+    """Mirror of TranslationPrompt.clean(): first answer only, no labels or quotes."""
+    out = out.strip()
+    out = re.split(r"\n\s*(English|Japanese)\s*:", out)[0]
+    out = re.sub(r"^(Japanese|English)\s*:\s*", "", out).strip()
+    return out.strip("「」\"' ")
+
+
+EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2764\uFE0F]")
+FEMININE = ["かしら", "のよ", "わよ", "だわ", "てよ", "あたし"]
+HAN_ONLY_SIMPLIFIED = set("们这个说时们对会过还没发现问题经让给东车门开关见长电话爱觉认识学习")
+
+
+def checks(src, out, to_ja, style):
+    notes = []
+    if to_ja:
+        if not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", out): notes.append("no-japanese")
+        firsts = re.findall(r"(?:^|[。！？\n])\s*(俺は|私は|僕は|あなたは|君は)", out)
+        if len(firsts) >= 2: notes.append("repeated-pronoun-subject")
+        if style in ("masculine", "neutral", "polite", "formal", None) and any(f in out for f in FEMININE): notes.append("feminine")
+        if any(ch in HAN_ONLY_SIMPLIFIED for ch in out): notes.append("chinese-characters")
+        if re.search(r"[A-Za-z]{4,}", out) and not re.search(r"[A-Za-z]{4,}", src.replace("lol", "")): notes.append("leftover-english")
+    if sorted(EMOJI.findall(src)) != sorted(EMOJI.findall(out)): notes.append("emoji-changed")
+    return notes
+
+
+def load_llm(name):
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import torch
+    tok = AutoTokenizer.from_pretrained(name)
+    model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.bfloat16)
+    model.eval()
+
+    def run(prompt):
+        msgs = [{"role": "user", "content": prompt}]
+        ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt")
+        with torch.no_grad():
+            gen = model.generate(ids, max_new_tokens=200, do_sample=False, repetition_penalty=1.05)
+        return tok.decode(gen[0][ids.shape[1]:], skip_special_tokens=True)
+    return run
+
+
+def load_mt(name):
+    from transformers import MarianMTModel, MarianTokenizer
+    tok = MarianTokenizer.from_pretrained(name)
+    model = MarianMTModel.from_pretrained(name)
+
+    def run(text):
+        batch = tok([text], return_tensors="pt")
+        return tok.decode(model.generate(**batch, max_new_tokens=200)[0], skip_special_tokens=True)
+    return run
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--models", default="qwen1.5b,qwen3b,fugumt")
+    ap.add_argument("--out", default="results")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    sets = {}
+    for name in ["dev_en_ja", "heldout_en_ja", "dev_ja_en", "heldout_ja_en"]:
+        sets[name] = json.load(open(os.path.join(HERE, name + ".json"), encoding="utf-8"))["items"]
+    results = {}
+    for key in a.models.split(","):
+        kind, hf = MODELS[key]
+        run = load_llm(hf) if kind == "llm" else load_mt(hf)
+        results[key] = {}
+        for set_name, items in sets.items():
+            to_ja = set_name.endswith("en_ja")
+            if kind == "mt" and not to_ja: continue
+            rows = []
+            for it in items:
+                src = it["en"] if to_ja else it["ja"]
+                style = it.get("style", "masculine")
+                t0 = time.time()
+                if kind == "mt": raw = run(src)
+                else: raw = run(en_ja_prompt(src, style) if to_ja else ja_en_prompt(src))
+                out = clean(raw)
+                rows.append({"id": it["id"], "cat": it.get("cat", ""), "style": style if to_ja else "",
+                             "src": src, "ref": it["ref"], "out": out, "raw": raw,
+                             "seconds": round(time.time() - t0, 1), "flags": checks(src, out, to_ja, style)})
+                print(key, it["id"], out, rows[-1]["flags"], flush=True)
+            results[key][set_name] = rows
+        json.dump(results, open(os.path.join(a.out, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+    with open(os.path.join(a.out, "report.md"), "w", encoding="utf-8") as f:
+        for key, by_set in results.items():
+            f.write(f"## {key} ({MODELS[key][1]})\n\n")
+            for set_name, rows in by_set.items():
+                flagged = sum(1 for r in rows if r["flags"])
+                f.write(f"### {set_name}: {flagged}/{len(rows)} flagged by automatic checks\n\n")
+                for r in rows:
+                    f.write(f"- **{r['id']}** [{r['cat']}{'/' + r['style'] if r['style'] else ''}] {r['src']}\n"
+                            f"  - out: {r['out']}  {'⚠ ' + ', '.join(r['flags']) if r['flags'] else ''}\n"
+                            f"  - ref: {r['ref']}\n")
+                f.write("\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,36 @@
+name: Translation model evaluation
+
+# Manual only. Downloads candidate offline translation models and runs the dev and
+# held-out test sets in tools/translation_eval, using the same prompt as the app.
+on:
+  push:
+    branches: [ "claude/**" ]
+    paths: [ "tools/translation_eval/**", "app/src/main/assets/translation_prompt.json" ]
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated: qwen1.5b, qwen3b, fugumt"
+        default: "qwen1.5b,qwen3b,fugumt"
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU inference libraries
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install "transformers==4.46.3" sentencepiece sacremoses accelerate
+      - name: Translate the test sets
+        run: python tools/translation_eval/eval_models.py --models "${{ inputs.models || 'qwen1.5b,qwen3b,fugumt' }}" --out eval-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: translation-eval
+          path: eval-results/

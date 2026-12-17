@@ -1,0 +1,20 @@
+{
+  "_note": "DEV set: used while designing prompts and rules. Masculine-casual unless a style is given.",
+  "items": [
+    {"id": "d01", "cat": "user-example", "en": "I'm using it to text you and help me learn Japanese. I'm excited that it's working, but it still doesn't sound natural. I have a bunch of features I want to show you the next time we meet.", "ref": "君とのメッセージのやり取りや、日本語の勉強に使ってるよ。ちゃんと動いてるのが嬉しいけど、まだ翻訳が自然じゃないんだ。次に会ったときに見せたい機能がたくさんあるよ。"},
+    {"id": "d02", "cat": "everyday", "en": "I'm heading out now, I'll text you when I get there.", "ref": "今から出るよ。着いたら連絡する。"},
+    {"id": "d03", "cat": "idiom", "en": "It's raining cats and dogs here.", "ref": "こっちは土砂降りだよ。"},
+    {"id": "d04", "cat": "figurative", "en": "That doesn't sound right to me.", "ref": "それはなんか違う気がする。"},
+    {"id": "d05", "cat": "slang", "en": "lol no way, that's hilarious", "ref": "まじかw それウケる"},
+    {"id": "d06", "cat": "typo", "en": "i realy want to go but im so bussy", "ref": "すごく行きたいんだけど、めっちゃ忙しいんだよね。"},
+    {"id": "d07", "cat": "relationship", "style": "romantic", "en": "Good night, sweet dreams. I miss you already.", "ref": "おやすみ、いい夢見てね。もう会いたくなってる。"},
+    {"id": "d08", "cat": "polite", "style": "polite", "en": "Could you tell me where the station is?", "ref": "駅がどこにあるか教えていただけますか？"},
+    {"id": "d09", "cat": "formal", "style": "formal", "en": "Thank you for your email. I'll get back to you soon.", "ref": "メールをいただき、ありがとうございます。追ってご連絡いたします。"},
+    {"id": "d10", "cat": "long", "en": "I finally finished the project I was telling you about. It took way longer than I expected, but I'm really happy with how it turned out.", "ref": "前に話してたプロジェクト、やっと終わったよ。思ったよりずっと時間かかったけど、出来にはすごく満足してる。"},
+    {"id": "d11", "cat": "emoji", "en": "Happy birthday!! 🎉🎂 hope you have the best day", "ref": "誕生日おめでとう！！🎉🎂 最高の一日になるといいね"},
+    {"id": "d12", "cat": "incomplete", "en": "at the store, need anything?", "ref": "今店にいるけど、何かいる？"},
+    {"id": "d13", "cat": "idiom", "en": "I'll play it by ear.", "ref": "その場の流れで決めるよ。"},
+    {"id": "d14", "cat": "neutral", "style": "neutral", "en": "I think I left my wallet at your place.", "ref": "君の家に財布を忘れたかも。"},
+    {"id": "d15", "cat": "casual", "style": "casual", "en": "that's so cute omg", "ref": "え、それめっちゃかわいい"}
+  ]
+}
