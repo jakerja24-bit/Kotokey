@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** Small offline starter lessons; not a general-purpose Japanese grammar model. */
 final class JapaneseLearning {
-    private static final String[][] LESSONS = {
+    static final String[][] LESSONS = {
         {"Good morning", "おはよう", "ohayou", "Casual greeting. おはようございます is more polite."},
         {"Thank you", "ありがとう", "arigatou", "ありがとうございます is the polite form."},
         {"I'm tired", "疲れた", "tsukareta", "疲れる means to get tired; 疲れた is the past form."},

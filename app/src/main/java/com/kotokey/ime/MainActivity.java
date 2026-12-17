@@ -1,190 +1,429 @@
 package com.kotokey.ime;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
-import android.widget.Switch;
-import android.widget.SeekBar;
-import android.widget.Spinner;
-import android.widget.ArrayAdapter;
-import android.widget.AdapterView;
-import android.net.Uri;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.nl.translate.Translator;
 
-/** The app's only Activity: guided setup, language model download, and a text box to test the IME. */
+/**
+ * KotoKey settings, laid out like Samsung's One UI: a main list of sections, each opening its own page.
+ * Covers setup, typing, Japanese and dictionary packs, translation, learning, appearance,
+ * clipboard & voice, and privacy.
+ */
 public final class MainActivity extends Activity {
-    private LinearLayout root;
-    private LinearLayout page;
-    private TextView modelStatus;
-    private Button downloadButton;
-    private Translator enJa, jaEn;
     private static final int PICK_BACKGROUND = 72;
+    private static final int MIC_REQUEST = 73;
+    private OneUi ui;
     private SharedPreferences appearance;
-
-    private int dp(float v) { return (int)(getResources().getDisplayMetrics().density * v + .5f); }
+    private Translator enJa, jaEn;
+    private Runnable back;
+    private Runnable current;
+    private TextView modelStatus;
+    private final Runnable japanese = this::japanesePage;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         appearance = getSharedPreferences("appearance", MODE_PRIVATE);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xff101116);
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(34), dp(18), dp(32));
-        scroll.addView(root);
-        page = root;
-        setContentView(scroll);
+        ui = new OneUi(this);
+        setContentView(ui.scroll);
+        JapaneseEngine.warmUp(this);
+        main();
+        handleIntent(getIntent());
+    }
 
-        title("KotoKey", 36, Color.WHITE);
-        title("English ↔ 日本語", 18, 0xffa7b9ff);
-        paragraph("A system-wide Android keyboard with live on-device translation. Install it as your everyday keyboard and type in almost any app.");
-        section("Step 1 — Enable the keyboard");
-        button("Enable KotoKey in Android settings", () ->
-                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
-        section("Step 2 — Make it your default");
-        button("Choose KotoKey", () -> {
-            InputMethodManager imm = (InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showInputMethodPicker();
-        });
-        section("Step 3 — Download translation languages");
-        paragraph("Downloads English/Japanese ML Kit language models over Wi-Fi once. Translations run on your phone afterward. Model files are larger than this app.");
-        modelStatus = text(15, 0xffbde7c6);
-        downloadButton = button("Download English and Japanese models", this::downloadModels);
-        SharedPreferences prefs = getSharedPreferences(TranslationModels.PREFS, MODE_PRIVATE);
-        modelStatus.setText(prefs.getBoolean(TranslationModels.READY, false)
-                ? "Models downloaded ✓" : "Translation models not downloaded yet");
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
 
-        section("Translate received messages — v0.4");
-        paragraph("1. Select text in a messaging app, then choose KotoKey from the Android Translate / Process text menu (only in apps that allow text selection).");
-        button("Translate clipboard now", () -> {
-            android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-            android.content.ClipData clip=cb==null?null:cb.getPrimaryClip();
-            if(clip==null || clip.getItemCount()==0) { android.widget.Toast.makeText(this,"Copy a message first",android.widget.Toast.LENGTH_SHORT).show(); return; }
-            CharSequence value=clip.getItemAt(0).coerceToText(this);
-            Intent i=new Intent(this,TranslateActivity.class);
-            i.putExtra("source_text",value.toString()); startActivity(i);
-        });
-        paragraph("2. Copy a message, then tap Translate clipboard now. Android restricts background clipboard reading, so this requires a tap.");
-        button("Enable optional floating translation bubble", () ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        paragraph("3. In Accessibility settings, enable KotoKey floating translator. Tap its bubble to translate text exposed by the current app. This reads accessible on-screen text, not images; some apps hide their text. Only enable if you trust KotoKey with screen accessibility access.");
-        section("Keyboard appearance & typing");
-        paragraph("Changes apply the next time the keyboard opens. Translation model downloads are retained when updating the app.");
-        toggle("KotoKey Modern theme (off = Gboard Classic)", "modern", false);
-        toggle("Light keys (off = dark keys)", "light", false);
-        toggle("Translation toolbar", "translation", true);
-        toggle("Permanent number row", "numbers", false);
-        toggle("Key vibration", "haptics", false);
-        toggle("Key sounds", "sound", false);
-        toggle("Key popups", "popups", true);
-        toggle("Long-press for numbers & symbols", "longpress", true);
-        toggle("One-handed keyboard", "onehand", false);
-        section("Gboard-style typing");
-        toggle("Glide typing (slide across letters)", "glide", true);
-        toggle("Show glide trail", "glidetrail", true);
-        toggle("Auto-correction", "autocorrect", true);
-        toggle("Auto-capitalization", "autocap", true);
-        toggle("Double-tap space types a period", "doublespace", true);
-        toggle("Space-bar cursor control & swipe-left delete", "gestures", true);
-        paragraph("Tips: double-tap ⇧ for caps lock. Long-press a letter for accents (é, ñ, ü…). Slide on the space bar to move the cursor; slide left from ⌫ to delete whole words. Long-press a suggestion to remove it. ☺ opens emoji; long-press ☺ or the space bar for Android's keyboard picker.");
-        section("Keyboard background");
-        choice("background", new String[] {"Transparent", "Solid", "Custom image"},
-                new String[] {"transparent", "solid", "image"});
-        button("Choose background image", () -> {
-            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            pick.setType("image/*");
-            pick.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(pick, PICK_BACKGROUND);
-        });
-        slider("Key height · Gboard default 54", "height", 42, 66, 54);
-        slider("Key spacing · Gboard default 3", "spacing", 0, 6, 3);
-        slider("Key rounding", "radius", 2, 18, 7);
-        slider("Letter size", "font", 16, 28, 22);
-        button("Reset size & spacing to Gboard proportions", () -> {
-            appearance.edit().remove("height").remove("spacing").remove("radius").remove("font").apply();
-            recreate();
-        });
-        paragraph("Touch zones learn where your fingers land on each key as you type words correctly, so the keyboard gets more accurate for you over time.");
-        button("Reset touch calibration", () -> {
-            getSharedPreferences("touch_model_v1", MODE_PRIVATE).edit().clear().apply();
-            android.widget.Toast.makeText(this, "Touch calibration reset", android.widget.Toast.LENGTH_SHORT).show();
-        });
+    private void handleIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("request_microphone", false)) requestMicrophone();
+    }
 
-        section("Try the keyboard");
+    @Override protected void onResume() {
+        super.onResume();
+        if (current != null) current.run();   // refresh setup status after visiting Android settings
+    }
+
+    @Override public void onBackPressed() {
+        if (back != null) { Runnable b = back; back = null; b.run(); }
+        else super.onBackPressed();
+    }
+
+    private void page(Runnable builder, boolean sub) {
+        current = builder;
+        back = sub ? this::main : null;
+        builder.run();
+    }
+
+    // ----- Main list --------------------------------------------------------------------------
+
+    private void main() {
+        current = this::main;
+        back = null;
+        ui.clear();
+        ui.header("KotoKey", "English ↔ 日本語 keyboard");
+
+        boolean enabled = isEnabled(), selected = isDefault(), models = modelsReady();
+        if (!enabled || !selected || !models) {
+            ui.category("Get started");
+            ui.card();
+            ui.valueRow("1. Turn on KotoKey", "In Android's keyboard list", enabled ? "On ✓" : "Open",
+                    () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
+            ui.valueRow("2. Make it your keyboard", "Choose KotoKey in the picker", selected ? "Selected ✓" : "Choose", () -> {
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showInputMethodPicker();
+            });
+            ui.valueRow("3. Download translation", "English ⇄ Japanese models, once, over Wi-Fi", models ? "Done ✓" : "Download",
+                    () -> page(this::translationPage, true));
+        }
+
+        ui.card();
+        ui.row("Typing", "Glide typing, autocorrect, auto-capitals, gestures", () -> page(this::typingPage, true));
+        ui.row("Japanese & dictionaries", "Kana–kanji conversion, offline dictionary packs", () -> page(japanese, true));
+        ui.row("Translation", "Live translation, translation style, floating bubble", () -> page(this::translationPage, true));
+        ui.row("Learn Japanese", "Flashcards, quizzes, progress, learning mode", () -> page(this::learningPage, true));
+        ui.card();
+        ui.row("Theme & layout", "Colours, key height, number row, animations, sounds", () -> page(this::appearancePage, true));
+        ui.row("Clipboard & voice", "Clipboard history, pinned items, voice typing", () -> page(this::clipboardPage, true));
+        ui.row("About & privacy", "Version, what's on your phone, credits", () -> page(this::aboutPage, true));
+
+        ui.category("Try it");
         EditText trial = new EditText(this);
-        trial.setTextColor(Color.WHITE);
-        trial.setHintTextColor(0xff9eabbc);
+        trial.setTextColor(ui.textColor);
+        trial.setHintTextColor(ui.summaryColor);
         trial.setTextSize(17);
-        trial.setSingleLine(false);
         trial.setMinLines(3);
         trial.setHint("Tap here and try typing…");
         trial.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        trial.setBackground(round(0xff33353d, 16));
-        trial.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(108));
-        tp.setMargins(0, dp(8), 0, dp(16)); root.addView(trial, tp);
-
-        section("What works in this version");
-        paragraph("English QWERTY with Gboard proportions, adaptive touch zones that learn your typing, a 38,000-word dictionary, glide typing, Gboard-style 3-slot suggestions and touch-aware autocorrect (tap the left word to keep what you typed), auto-capitalization, caps lock, double-space period, long-press accents and symbols, space-bar cursor and swipe-to-delete, built-in emoji panel, two symbol pages, romanized Japanese → hiragana, password-safe typing, live EN↔JA translation, and tap-to-replace translated text.");
-        paragraph("Not yet included: voice typing, clipboard history, kanji conversion, and per-word grammar explanations. Glide typing and autocorrect use an offline dictionary and your own typing history, so they are good but not Gboard's cloud-trained model. Japanese mode produces hiragana, not kanji.");
-        section("Privacy");
-        paragraph("No ads or analytics. Translation runs on-device after the ML Kit models download. The app requests internet access to download those language models. Do not use an untested keyboard for sensitive data until you trust it.");
+        trial.setBackground(null);
+        ui.card();
+        ui.custom(trial);
     }
 
-    private void toggle(String label, String key, boolean defaultValue) {
-        Switch sw = new Switch(this);
-        sw.setText(label); sw.setTextSize(15); sw.setTextColor(Color.WHITE);
-        sw.setPadding(dp(4), dp(10), dp(4), dp(10));
-        sw.setChecked(appearance.getBoolean(key, defaultValue));
-        sw.setOnCheckedChangeListener((button, checked) -> appearance.edit().putBoolean(key, checked).apply());
-        root.addView(sw);
+    // ----- Typing -----------------------------------------------------------------------------
+
+    private void typingPage() {
+        ui.clear();
+        ui.header("Typing", null);
+        ui.card();
+        toggle("Glide typing", "Slide across letters to type a word", "glide", true);
+        toggle("Show glide trail", null, "glidetrail", true);
+        toggle("Auto-correction", "Fixes slips using where you touched, word frequency and your history", "autocorrect", true);
+        toggle("Auto-capitalization", null, "autocap", true);
+        toggle("Double-tap space for period", null, "doublespace", true);
+        toggle("Space-bar cursor & swipe-delete", "Slide on space to move the cursor; slide left from ⌫ to delete words", "gestures", true);
+        toggle("Long-press for symbols", "Hints on letter keys; hold for numbers and accents", "longpress", true);
+        toggle("Key popup on press", null, "popups", true);
+        ui.category("Touch accuracy");
+        ui.card();
+        ui.note("Touch zones learn where your fingers land on each key as you type words correctly, so the keyboard gets more accurate for you over time.");
+        ui.row("Reset touch calibration", null, () -> {
+            getSharedPreferences("touch_model_v1", MODE_PRIVATE).edit().clear().apply();
+            Toast.makeText(this, "Touch calibration reset", Toast.LENGTH_SHORT).show();
+        });
+        ui.card();
+        ui.note("Tips: double-tap ⇧ for caps lock. Tap the left suggestion to keep exactly what you typed; long-press a suggestion to forget it. ☺ opens emoji; long-press ☺ or the space bar for Android's keyboard picker.");
     }
 
-    private void slider(String label, String key, int min, int max, int defaultValue) {
-        TextView caption = text(15, 0xffd4dce9);
-        int value = appearance.getInt(key, defaultValue);
-        caption.setText(label + ": " + value);
-        SeekBar bar = new SeekBar(this);
-        bar.setMax(max - min); bar.setProgress(value - min);
-        root.addView(bar);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int progress, boolean user) {
-                int v = min + progress; caption.setText(label + ": " + v);
-                if (user) appearance.edit().putInt(key, v).apply();
+    // ----- Japanese ---------------------------------------------------------------------------
+
+    private void japanesePage() {
+        ui.clear();
+        ui.header("Japanese", "Type romaji, get かな and 漢字");
+        ui.card();
+        ui.note("Switch to Japanese with 🌐. Type in romaji (nihongo → にほんご); the candidate bar offers kanji, katakana and predictions. "
+                + "Space steps through candidates, Enter keeps what's shown, ▾ shows them all. Long-press a candidate for its meaning. "
+                + "Choices you make come first next time.");
+        ui.row("Forget my conversion choices", "Back to the dictionary's own ranking", () -> {
+            JapaneseEngine.clearChoices(this);
+            Toast.makeText(this, "Conversion choices cleared", Toast.LENGTH_SHORT).show();
+        });
+
+        ui.category("Offline dictionaries");
+        ui.card();
+        ui.valueRow("Core Japanese dictionary", "15,000 most common words and 2,387 everyday kanji · built in", "Installed", null);
+        for (DictionaryPacks.Pack p : DictionaryPacks.PACKS) packRow(p);
+        ui.card();
+        ui.note("Packs download once from KotoKey's GitHub repository and then work offline. Remove one any time to free space. "
+                + "Dictionary data: JMdict, JMnedict and KANJIDIC2 by the Electronic Dictionary Research and Development Group (CC BY-SA 4.0). "
+                + "Conversion ranking uses word costs from Google's open-source Mozc dictionary (IPAdic).");
+    }
+
+    private void packRow(DictionaryPacks.Pack p) {
+        String size = p.sizeKb >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", p.sizeKb / 1024.0) : p.sizeKb + " KB";
+        boolean installed = DictionaryPacks.installed(this, p.id);
+        String summary = p.description + "\n" + (installed ? DictionaryPacks.installedSummary(this, p.id) : "Download " + size);
+        TextView[] value = new TextView[1];
+        value[0] = ui.valueRow(p.title, summary, installed ? "Remove" : "Install", () -> {
+            if (DictionaryPacks.installed(this, p.id)) {
+                new AlertDialog.Builder(this).setTitle("Remove " + p.title + "?")
+                        .setMessage("You can install it again later.")
+                        .setPositiveButton("Remove", (d, w) -> { DictionaryPacks.remove(this, p); japanesePage(); })
+                        .setNegativeButton("Cancel", null).show();
+                return;
             }
-            @Override public void onStartTrackingTouch(SeekBar b) {}
-            @Override public void onStopTrackingTouch(SeekBar b) {}
+            if (value[0].getText().toString().startsWith("…")) return;
+            value[0].setText("…");
+            DictionaryPacks.install(this, p, (status, done, ok) -> {
+                value[0].setText(done ? (ok ? "Remove" : "Retry") : "…");
+                Toast.makeText(this, p.title + ": " + status, done ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+                if (done && ok && current == japanese) japanesePage();
+            });
         });
     }
 
-    private void choice(String key, String[] labels, String[] values) {
-        Spinner spinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels);
-        spinner.setAdapter(adapter);
-        String selected = appearance.getString(key, values[0]);
-        for (int i = 0; i < values.length; i++) if (values[i].equals(selected)) spinner.setSelection(i);
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                appearance.edit().putString(key, values[position]).apply();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
+    // ----- Translation ------------------------------------------------------------------------
+
+    private void translationPage() {
+        ui.clear();
+        ui.header("Translation", "On your phone, after a one-time download");
+        ui.card();
+        modelStatus = ui.note(modelsReady() ? "English ⇄ Japanese models downloaded ✓" : "Translation models not downloaded yet");
+        ui.row("Download translation models", "About 60 MB over Wi-Fi; kept when you update KotoKey", this::downloadModels);
+        toggle("Translation bar", "Shows a live translation above the keys; tap it to replace your text", "translation", true);
+
+        ui.category("Translation style (English → Japanese)");
+        ui.card();
+        String style = JapaneseStyle.current(this);
+        for (int i = 0; i < JapaneseStyle.KEYS.length; i++) {
+            final String key = JapaneseStyle.KEYS[i];
+            ui.valueRow(JapaneseStyle.NAMES[i], JapaneseStyle.DESCRIPTIONS[i], key.equals(style) ? "✓" : "", () -> {
+                appearance.edit().putString("translation_style", key).apply();
+                translationPage();
+            });
+        }
+        ui.note("The offline model writes neutral-polite Japanese; the style then adjusts endings, pronouns and set phrases (行きました → 行った, 私 → 俺). "
+                + "Most everyday sentences come out right, but it's a rule-based restyle, so unusual sentences keep the model's wording.");
+
+        ui.category("Translate other apps' messages");
+        ui.card();
+        ui.row("Translate clipboard now", "Copy a message, then tap here", () -> {
+            android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData clip = cb == null ? null : cb.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) { Toast.makeText(this, "Copy a message first", Toast.LENGTH_SHORT).show(); return; }
+            Intent i = new Intent(this, TranslateActivity.class);
+            i.putExtra("source_text", clip.getItemAt(0).coerceToText(this).toString());
+            startActivity(i);
         });
-        root.addView(spinner);
+        ui.note("Select text in any app and choose KotoKey from the menu to translate it.");
+        ui.row("Floating translation bubble", "Optional: enable “KotoKey floating translator” in Accessibility. It reads on-screen text only when you tap it.",
+                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+    }
+
+    // ----- Learning ---------------------------------------------------------------------------
+
+    private void learningPage() {
+        ui.clear();
+        ui.header("Learn Japanese", null);
+        ui.button("Open lessons & flashcards", () -> startActivity(new Intent(this, LearnActivity.class)));
+        ui.card();
+        toggle("Learning mode", "Show readings, romaji, meanings and grammar as you type; tap 学 on the keyboard to switch",
+                "learning_mode", false);
+        ui.note("In learning mode, Japanese you type is explained word by word (食べた — past of 食べる, to eat), common mistakes such as こんにちわ are pointed out with a fix, and English you type shows its translation broken into words. "
+                + "Save any word as a flashcard with ☆. Long-press 学 on the keyboard to open lessons.");
+    }
+
+    // ----- Appearance -------------------------------------------------------------------------
+
+    private void appearancePage() {
+        ui.clear();
+        ui.header("Theme & layout", "Changes apply when the keyboard next opens");
+        ui.category("Theme");
+        ui.card();
+        String theme = appearance.getString("theme", null);
+        if (theme == null) theme = appearance.getBoolean("modern", false) ? "modern" : appearance.getBoolean("light", false) ? "gboard_light" : "gboard_dark";
+        for (int i = 0; i < KeyboardTheme.KEYS.length; i++) {
+            final String key = KeyboardTheme.KEYS[i];
+            ui.valueRow(KeyboardTheme.NAMES[i], null, key.equals(theme) ? "✓" : "", () -> {
+                appearance.edit().putString("theme", key).apply();
+                appearancePage();
+            });
+        }
+        if ("custom".equals(theme)) {
+            ui.category("Custom colours");
+            ui.card();
+            colourRow("Background", "c_surface", KeyboardTheme.named("gboard_dark").surface);
+            colourRow("Keys", "c_key", KeyboardTheme.named("gboard_dark").key);
+            colourRow("Accent (enter, caps lock)", "c_accent", KeyboardTheme.named("gboard_dark").accent);
+            colourRow("Letters", "c_text", KeyboardTheme.named("gboard_dark").text);
+        }
+
+        ui.category("Size");
+        ui.card();
+        slider("Key height", "height", 42, 66, 54, " dp");
+        slider("Key spacing", "spacing", 0, 6, 3, "");
+        slider("Key rounding", "radius", 2, 18, 7, "");
+        slider("Letter size", "font", 16, 28, 22, "");
+        ui.row("Reset to Gboard proportions", "Height 54, spacing 3, rounding 7", () -> {
+            appearance.edit().remove("height").remove("spacing").remove("radius").remove("font").apply();
+            appearancePage();
+        });
+
+        ui.category("Layout & feedback");
+        ui.card();
+        toggle("Number row", "A permanent row of digits above the letters", "numbers", false);
+        toggle("One-handed mode", "Narrower keyboard toward your thumb", "onehand", false);
+        toggle("Key press animation", null, "animations", true);
+        toggle("Vibrate on keypress", null, "haptics", false);
+        toggle("Sound on keypress", null, "sound", false);
+
+        ui.category("Background");
+        ui.card();
+        String bg = appearance.getString("background", "transparent");
+        String[] labels = {"Slightly see-through", "Solid", "Your picture"};
+        String[] values = {"transparent", "solid", "image"};
+        for (int i = 0; i < values.length; i++) {
+            final String v = values[i];
+            ui.valueRow(labels[i], null, v.equals(bg) ? "✓" : "", () -> {
+                if (v.equals("image")) {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.setType("image/*");
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(pick, PICK_BACKGROUND);
+                    return;
+                }
+                appearance.edit().putString("background", v).apply();
+                appearancePage();
+            });
+        }
+    }
+
+    private void colourRow(String title, String key, int fallback) {
+        int value = appearance.getInt(key, fallback);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(ui.text(title, 16, ui.textColor));
+        LinearLayout swatches = new LinearLayout(this);
+        swatches.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(swatches);
+        for (int c : KeyboardTheme.PALETTE) {
+            View dot = new View(this);
+            android.graphics.drawable.GradientDrawable g = ui.round(c, 18);
+            g.setStroke(ui.dp(c == value ? 3 : 1), c == value ? OneUi.ACCENT : ui.dividerColor);
+            dot.setBackground(g);
+            dot.setOnClickListener(v -> {
+                appearance.edit().putInt(key, c).apply();
+                appearancePage();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36));
+            lp.setMargins(ui.dp(3), ui.dp(8), ui.dp(3), ui.dp(4));
+            swatches.addView(dot, lp);
+        }
+        row.addView(scroll);
+        ui.custom(row);
+    }
+
+    // ----- Clipboard & voice ------------------------------------------------------------------
+
+    private void clipboardPage() {
+        ui.clear();
+        ui.header("Clipboard & voice", null);
+        ui.card();
+        toggle("Clipboard history", "Keep text you copy for 24 hours; pinned items stay. Copies that apps mark as sensitive (passwords, codes) are never saved.",
+                "clipboard", true);
+        ui.row("Clear clipboard history", "Including pinned items", () -> {
+            ClipboardHistory.clearAll(this);
+            Toast.makeText(this, "Clipboard history cleared", Toast.LENGTH_SHORT).show();
+        });
+        ui.note("Open it with 📋 on the keyboard. Tap an item to paste it; long-press to pin or unpin.");
+        ui.category("Voice typing");
+        ui.card();
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        ui.valueRow("Microphone", "Needed for 🎤 voice typing in English and Japanese", mic ? "Allowed ✓" : "Allow", this::requestMicrophone);
+        ui.note("Voice typing uses your phone's speech recognition service (usually Google's). Depending on the phone it may send audio to that service; offline speech packs can be installed in Android's settings.");
+    }
+
+    private void requestMicrophone() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Microphone already allowed", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MIC_REQUEST);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != MIC_REQUEST) return;
+        boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        Toast.makeText(this, ok ? "Voice typing is ready: tap 🎤 on the keyboard" : "Microphone not allowed", Toast.LENGTH_SHORT).show();
+        if (current != null) current.run();
+    }
+
+    // ----- About ------------------------------------------------------------------------------
+
+    private void aboutPage() {
+        ui.clear();
+        String version = "";
+        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+        ui.header("About KotoKey", "Version " + version);
+        ui.category("Privacy");
+        ui.card();
+        ui.note("No ads, no analytics, no accounts. Typing, autocorrect, kana–kanji conversion, dictionaries and translation all run on your phone. "
+                + "The app uses the internet only to download translation models and dictionary packs you choose. "
+                + "Nothing is learned from password fields. Your typing history, flashcards and clipboard history stay on this phone.");
+        ui.row("Forget my typing history", "Learned words, next-word predictions and conversion choices", () ->
+                new AlertDialog.Builder(this).setMessage("Forget what KotoKey has learned from your typing?")
+                        .setPositiveButton("Forget", (d, w) -> {
+                            AdaptiveLearning.clear(this);
+                            getSharedPreferences("personal_dictionary", MODE_PRIVATE).edit().clear().apply();
+                            JapaneseEngine.clearChoices(this);
+                            JapaneseEngine.clearSeen(this);
+                            Toast.makeText(this, "Typing history cleared", Toast.LENGTH_SHORT).show();
+                        }).setNegativeButton("Cancel", null).show());
+        ui.category("Updates");
+        ui.card();
+        ui.note("New versions install over this one without uninstalling: your settings, models, packs and flashcards are kept.");
+        ui.category("Credits");
+        ui.card();
+        ui.note("English word list: wordfreq (CC BY-SA 4.0) filtered with SCOWL. Japanese: JMdict, JMnedict and KANJIDIC2 © EDRDG (CC BY-SA 4.0). "
+                + "Conversion costs: Mozc open-source dictionary (BSD) based on IPAdic © NAIST. Translation: Google ML Kit on-device translation. "
+                + "Full notices are in THIRD_PARTY_NOTICES.md in the source repository.");
+    }
+
+    // ----- Helpers ----------------------------------------------------------------------------
+
+    private void toggle(String title, String summary, String key, boolean def) {
+        ui.switchRow(title, summary, appearance.getBoolean(key, def), on -> appearance.edit().putBoolean(key, on).apply());
+    }
+
+    private void slider(String title, String key, int min, int max, int def, String unit) {
+        ui.slider(title, min, max, appearance.getInt(key, def), unit, v -> appearance.edit().putInt(key, v).apply());
+    }
+
+    private boolean isEnabled() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm == null) return false;
+        for (InputMethodInfo info : imm.getEnabledInputMethodList())
+            if (info.getPackageName().equals(getPackageName())) return true;
+        return false;
+    }
+
+    private boolean isDefault() {
+        String id = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        return id != null && id.startsWith(getPackageName() + "/");
+    }
+
+    private boolean modelsReady() {
+        return getSharedPreferences(TranslationModels.PREFS, MODE_PRIVATE).getBoolean(TranslationModels.READY, false);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -194,26 +433,25 @@ public final class MainActivity extends Activity {
             try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (Exception ignored) {}
             appearance.edit().putString("image_path", uri.toString()).putString("background", "image").apply();
+            if (current != null) current.run();
         }
     }
 
     private void downloadModels() {
-        downloadButton.setEnabled(false);
-        getSharedPreferences(TranslationModels.PREFS, MODE_PRIVATE)
-                .edit().putBoolean(TranslationModels.READY, false).apply();
-        modelStatus.setText("Downloading English → Japanese model…");
+        setStatus("Downloading English → Japanese model…");
+        getSharedPreferences(TranslationModels.PREFS, MODE_PRIVATE).edit().putBoolean(TranslationModels.READY, false).apply();
+        closeTranslators();
         enJa = TranslationModels.create(true);
         jaEn = TranslationModels.create(false);
         DownloadConditions conditions = new DownloadConditions.Builder().requireWifi().build();
         enJa.downloadModelIfNeeded(conditions)
                 .addOnSuccessListener(ignored -> {
-                    modelStatus.setText("Downloading Japanese → English model…");
+                    setStatus("Downloading Japanese → English model…");
                     jaEn.downloadModelIfNeeded(conditions)
                             .addOnSuccessListener(done -> {
-                                if (modelStatus != null) modelStatus.setText("Models downloaded ✓ You can translate now.");
                                 getSharedPreferences(TranslationModels.PREFS, MODE_PRIVATE)
                                         .edit().putBoolean(TranslationModels.READY, true).apply();
-                                downloadButton.setEnabled(true);
+                                setStatus("Models downloaded ✓ You can translate now.");
                                 closeTranslators();
                             })
                             .addOnFailureListener(error -> failDownload(error.getLocalizedMessage()));
@@ -221,9 +459,13 @@ public final class MainActivity extends Activity {
                 .addOnFailureListener(error -> failDownload(error.getLocalizedMessage()));
     }
 
+    private void setStatus(String s) {
+        if (modelStatus != null) modelStatus.setText(s);
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
     private void failDownload(String reason) {
-        modelStatus.setText("Download failed. Check your Wi-Fi and retry. " + (reason == null ? "" : reason));
-        downloadButton.setEnabled(true);
+        setStatus("Download failed. Check your Wi-Fi and retry. " + (reason == null ? "" : reason));
         closeTranslators();
     }
 
@@ -235,66 +477,5 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         closeTranslators();
         super.onDestroy();
-    }
-
-    private GradientDrawable round(int color, int radiusDp) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(radiusDp));
-        return d;
-    }
-
-    private void title(String s, int size, int color) {
-        TextView t = text(size, color);
-        t.setText(s);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        t.setPadding(0, 0, 0, dp(12));
-    }
-
-    private void section(String s) {
-        // One UI-inspired grouped settings cards; controls stay in the main app,
-        // not on the keyboard itself.
-        root = page;
-        TextView heading = text(15, 0xffaab8f4);
-        heading.setText(s);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        heading.setPadding(dp(6), dp(20), 0, dp(10));
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(10), dp(16), dp(12));
-        card.setBackground(round(0xff24252c, 22));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, 0, 0, dp(6));
-        page.addView(card, lp);
-        root = card;
-    }
-
-    private void paragraph(String s) {
-        TextView t = text(15, 0xffc4cfdd);
-        t.setText(s);
-        t.setLineSpacing(dp(3), 1f);
-        t.setPadding(0, dp(6), 0, dp(12));
-    }
-
-    private TextView text(int size, int color) {
-        TextView t = new TextView(this);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        root.addView(t);
-        return t;
-    }
-
-    private Button button(String label, Runnable click) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(15);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(round(0xff465bc7, 17));
-        b.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(50));
-        p.setMargins(0, dp(6), 0, dp(7));
-        root.addView(b, p);
-        return b;
     }
 }

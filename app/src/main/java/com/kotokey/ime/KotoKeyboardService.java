@@ -60,7 +60,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private static final int DOUBLE_TAP_MS = 400;
     private static final int DOUBLE_SPACE_MS = 700;
     /** Single-character ids that are function keys, not characters to type. */
-    private static final Set<String> FUNCTION_KEYS = new HashSet<>(Arrays.asList("⇧", "⌫", "↵", "☺"));
+    private static final Set<String> FUNCTION_KEYS = new HashSet<>(Arrays.asList("⇧", "⌫", "↵", "☺", "▴"));
     private static final String SMART_PUNCTUATION = ".,!?;:";
 
     private static final String APPEARANCE = "appearance";
@@ -85,6 +85,29 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private int fontSize = 22;
     private int keyColor = KEY_BACKGROUND;
     private int surfaceColor = BACKGROUND;
+    private int specialColor = SPECIAL_BACKGROUND;
+    private int accentColor = ACCENT_BACKGROUND;
+    private int keyText = TEXT;
+    private int accentText = TEXT;
+    /** Text and icons in the suggestion strip (dark on light themes). */
+    private int stripText = 0xffd6e2f2;
+    private int stripDivider = 0x33ffffff;
+    private boolean animations = true;
+    private boolean clipboardHistory = true;
+
+    // Japanese conversion, learning mode and utilities.
+    private List<KanaKanjiConverter.Candidate> jaCandidates = new ArrayList<>();
+    private int jaSelected = -1;
+    private boolean candidatesExpanded;
+    private boolean learningMode;
+    private boolean clipboardPanel;
+    private LinearLayout learnPanel;
+    private LinearLayout learnActions;
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
+    private android.speech.SpeechRecognizer recognizer;
+    private boolean listening;
+    private android.content.ClipboardManager.OnPrimaryClipChangedListener clipListener;
     private PopupWindow keyPopup;
     private PopupWindow altPopup;
     private LinearLayout toolsRow;
@@ -158,6 +181,15 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         boolean isCharacter() { return id.length() == 1 && !FUNCTION_KEYS.contains(id); }
         private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         KeyView(Context context) { super(context); }
+        static boolean animate = true;
+        @Override public void setPressed(boolean pressed) {
+            boolean was = isPressed();
+            super.setPressed(pressed);
+            if (!animate || was == pressed) return;
+            animate().cancel();
+            animate().scaleX(pressed ? 0.93f : 1f).scaleY(pressed ? 0.93f : 1f)
+                    .setDuration(pressed ? 45 : 110).start();
+        }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (hint == null) return;
@@ -175,7 +207,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         appearance = getSharedPreferences(APPEARANCE, MODE_PRIVATE);
         loadAppearance();
         WordSuggestions.initialize(this);
+        JapaneseEngine.warmUp(this);
         touchModel.load(this);
+        watchClipboard();
         enToJa = TranslationModels.create(true);
         jaToEn = TranslationModels.create(false);
     }
@@ -200,10 +234,23 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         gap = appearance.getInt("spacing", 3);
         radius = appearance.getInt("radius", 7);
         fontSize = appearance.getInt("font", 22);
-        boolean modern = appearance.getBoolean("modern", false);
-        lightKeys = appearance.getBoolean("light", false);
-        surfaceColor = lightKeys ? 0xffe4e8ef : (modern ? 0xff151b2a : BACKGROUND);
-        keyColor = lightKeys ? 0xfffafcff : (modern ? 0xff394c73 : KEY_BACKGROUND);
+        learningMode = appearance.getBoolean("learning_mode", false);
+        animations = appearance.getBoolean("animations", true);
+        KeyView.animate = animations;
+        clipboardHistory = appearance.getBoolean("clipboard", true);
+        applyTheme(KeyboardTheme.resolve(appearance));
+    }
+
+    private void applyTheme(KeyboardTheme t) {
+        lightKeys = t.light;
+        surfaceColor = t.surface;
+        keyColor = t.key;
+        specialColor = t.special;
+        accentColor = t.accent;
+        keyText = t.text;
+        accentText = t.accentText;
+        stripText = t.light ? 0xff3c4043 : 0xffd6e2f2;
+        stripDivider = t.light ? 0x33000000 : 0x33ffffff;
     }
 
     @Override public void onDestroy() {
@@ -213,12 +260,22 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         dismissAlternates();
         if (enToJa != null) enToJa.close();
         if (jaToEn != null) jaToEn.close();
+        stopVoice();
+        if (tts != null) { tts.shutdown(); tts = null; }
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && clipListener != null) cm.removePrimaryClipChangedListener(clipListener);
+        } catch (Exception ignored) {}
         super.onDestroy();
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         romaji = "";
+        jaCandidates = new ArrayList<>();
+        jaSelected = -1;
+        candidatesExpanded = false;
+        clipboardPanel = false;
         shift = false;
         capsLock = false;
         symbols = false;
@@ -264,6 +321,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onFinishInputView(boolean finishingInput) {
         touchModel.save(this);
+        stopVoice();
         dismissKeyPopup();
         dismissAlternates();
         super.onFinishInputView(finishingInput);
@@ -296,9 +354,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         suggestionsContainer.setPadding(dp(3), dp(2), dp(3), dp(2));
         root.addView(suggestionsContainer, new LinearLayout.LayoutParams(-1, dp(46)));
 
-        directionView = toolbarButton("EN → 日本語", 0xffd9e7ff);
+        directionView = toolbarButton("EN → 日本語", stripText);
         translateView = new TextView(this);
-        translateView.setTextColor(TEXT);
+        translateView.setTextColor(stripText);
         translateView.setTextSize(13);
         translateView.setSingleLine(true);
         translateView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -308,15 +366,24 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         // Keep the translation bar inside the same 42dp strip as predictions.
         // The direction switch and optional explanation live in that strip too.
 
+        // Learning / explanation panel: notes on what you type, with save, listen and fix actions.
+        learnPanel = new LinearLayout(this);
+        learnPanel.setOrientation(LinearLayout.VERTICAL);
+        learnPanel.setPadding(dp(12), dp(8), dp(8), dp(4));
         explanationView = new TextView(this);
-        explanationView.setTextColor(0xffd6e8ff);
         explanationView.setTextSize(13);
-        explanationView.setBackground(round(0xff354561, 8));
-        explanationView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        explanationView.setMaxLines(6);
+        explanationView.setVerticalScrollBarEnabled(true);
+        explanationView.setMovementMethod(new android.text.method.ScrollingMovementMethod());
+        learnPanel.addView(explanationView, new LinearLayout.LayoutParams(-1, -2));
+        learnActions = horizontal();
+        learnActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        learnPanel.addView(learnActions, new LinearLayout.LayoutParams(-1, dp(34)));
         LinearLayout.LayoutParams explanationLp = new LinearLayout.LayoutParams(-1, -2);
         explanationLp.setMargins(dp(3), 0, dp(3), dp(4));
-        root.addView(explanationView, explanationLp);
-        explanationView.setVisibility(View.GONE);
+        root.addView(learnPanel, explanationLp);
+        learnPanel.setVisibility(View.GONE);
+        styleLearnPanel();
 
         keysContainer = new KeyboardSurface(this);
         keysContainer.setListener(this);
@@ -339,7 +406,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (appearance == null) return;
         loadAppearance();
         String background = appearance.getString("background", "transparent");
-        if ("transparent".equals(background)) root.setBackgroundColor(0xe8202734);
+        if ("transparent".equals(background)) root.setBackgroundColor((surfaceColor & 0x00ffffff) | 0xe8000000);
         else if ("image".equals(background)) {
             String path = appearance.getString("image_path", "");
             try {
@@ -356,7 +423,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         }
         if (toolsRow != null) toolsRow.setVisibility(View.VISIBLE);
         if (suggestionsContainer != null) renderSuggestions();
-        if (explanationView != null && !translationEnabled) explanationView.setVisibility(View.GONE);
+        styleLearnPanel();
     }
 
     private LinearLayout horizontal() {
@@ -415,6 +482,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         decoded = null;
         shiftKey = null;
         if (directionView != null) directionView.setText(japaneseInput ? "日本語 → EN" : "EN → 日本語");
+        if (clipboardPanel && !numberField) { buildClipboardPanel(); return; }
+        if (candidatesExpanded && japaneseInput && !romaji.isEmpty()) { buildCandidatePanel(); return; }
         if (emoji && !numberField) { buildEmojiPanel(); return; }
         if (numberRow && !numberField && !symbols) {
             keyRow(new String[] {"1","2","3","4","5","6","7","8","9","0"}, null, 0, 0.8f);
@@ -477,7 +546,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, (int) (dp(keyHeight) * heightScale));
         keysContainer.addView(row, rowParams);
         if (indent > 0) row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, indent));
-        int textColor = lightKeys ? 0xff20232a : TEXT;
+        int textColor = keyText;
         for (int i = 0; i < keys.length; i++) {
             final String id = keys[i];
             float weight = widths == null ? 1f : widths[i];
@@ -489,14 +558,14 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (id.equals("🌐")) label = japaneseInput ? "かな" : "EN";
             if (id.equals("↵")) label = enterLabel();
             key.setText(label);
-            key.setTextColor(id.equals("↵") ? TEXT : textColor);
+            key.setTextColor(id.equals("↵") ? accentText : textColor);
             if (id.equals("space")) key.setTextColor((textColor & 0x00ffffff) | 0x80000000);
             key.setTextSize(id.equals("space") ? 12 : id.length() > 2 || label.length() > 2 ? 14 : fontSize);
             key.setGravity(Gravity.CENTER);
             key.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
             boolean special = id.equals("⇧") || id.equals("⌫") || id.equals("?123")
                     || id.equals("ABC") || id.equals("🌐") || id.equals("=\\<");
-            int bg = id.equals("↵") ? ACCENT_BACKGROUND : special ? SPECIAL_BACKGROUND : KEY_BACKGROUND;
+            int bg = id.equals("↵") ? accentColor : special ? specialColor : keyColor;
             if (!special && !id.equals("↵")) bg = keyColor;
             key.setBackground(keyBackground(bg));
             // Keep the whole weighted cell tappable; only the drawable has a small inset.
@@ -547,8 +616,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         }
         if (shiftKey != null) {
             shiftKey.setText(capsLock ? "⇪" : shift ? "⬆" : "⇧");
-            shiftKey.setBackground(keyBackground(capsLock ? ACCENT_BACKGROUND : SPECIAL_BACKGROUND));
-            shiftKey.setTextColor(capsLock ? TEXT : (lightKeys ? 0xff20232a : TEXT));
+            shiftKey.setBackground(keyBackground(capsLock ? accentColor : specialColor));
+            shiftKey.setTextColor(capsLock ? accentText : keyText);
         }
     }
 
@@ -875,11 +944,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private void showKeyPopup(View anchor, String label) {
         dismissKeyPopup();
-        TextView preview = toolbarButton(label, TEXT);
+        TextView preview = toolbarButton(label, keyText);
         preview.setTextSize(27);
-        preview.setBackground(round(0xff526784, 9));
+        preview.setBackground(round(pressedColor(keyColor), 9));
         keyPopup = new PopupWindow(preview, dp(49), dp(58), false);
-        keyPopup.setBackgroundDrawable(round(0xff526784, 9));
+        keyPopup.setBackgroundDrawable(round(pressedColor(keyColor), 9));
         keyPopup.setOutsideTouchable(false);
         keyPopup.setTouchable(false);
         try { keyPopup.showAsDropDown(anchor, (anchor.getWidth() - dp(49))/2, -dp(112)); }
@@ -897,9 +966,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         altCell = dp(36);
         altRow = horizontal();
         altRow.setPadding(dp(3), dp(3), dp(3), dp(3));
-        altRow.setBackground(round(lightKeys ? 0xfff2f4f8 : 0xff3d4a5e, 10));
+        altRow.setBackground(round(pressedColor(keyColor), 10));
         for (String option : options) {
-            TextView cell = toolbarButton(option, lightKeys ? 0xff20232a : TEXT);
+            TextView cell = toolbarButton(option, keyText);
             cell.setTextSize(21);
             altRow.addView(cell, new LinearLayout.LayoutParams(altCell, -1));
         }
@@ -931,8 +1000,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         for (int i = 0; i < altRow.getChildCount(); i++) {
             TextView cell = (TextView) altRow.getChildAt(i);
             boolean selected = i == altIndex;
-            cell.setBackground(selected ? round(ACCENT_BACKGROUND, 8) : null);
-            cell.setTextColor(selected || !lightKeys ? TEXT : 0xff20232a);
+            cell.setBackground(selected ? round(accentColor, 8) : null);
+            cell.setTextColor(selected ? accentText : keyText);
         }
     }
 
@@ -957,9 +1026,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         LinearLayout tabs = horizontal();
         for (int i = 0; i < EmojiData.TABS.length; i++) {
             final int category = i;
-            TextView tab = toolbarButton(EmojiData.TABS[i], TEXT);
+            TextView tab = toolbarButton(EmojiData.TABS[i], keyText);
             tab.setTextSize(17);
-            if (i == emojiCategory) tab.setBackground(round(0xff3d4a5e, 8));
+            if (i == emojiCategory) tab.setBackground(round(keyColor, 8));
             tab.setOnClickListener(v -> { feedback(); emojiCategory = category; rebuildKeys(); });
             tabs.addView(tab, new LinearLayout.LayoutParams(0, -1, 1));
         }
@@ -972,7 +1041,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         scroll.addView(grid, new ScrollView.LayoutParams(-1, -2));
         String[] list = emojiCategory == 0 ? recentEmoji() : EmojiData.CATEGORIES[emojiCategory];
         if (list.length == 0) {
-            TextView empty = toolbarButton("Emoji you use will appear here", 0xffaab6c8);
+            TextView empty = toolbarButton("Emoji you use will appear here", stripText);
             grid.addView(empty, new LinearLayout.LayoutParams(-1, dp(80)));
         }
         int perRow = 8;
@@ -981,7 +1050,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             for (int i = start; i < start + perRow; i++) {
                 if (i >= list.length) { row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1)); continue; }
                 final String value = list[i];
-                TextView cell = toolbarButton(value, TEXT);
+                TextView cell = toolbarButton(value, keyText);
                 cell.setTextSize(25);
                 cell.setOnClickListener(v -> { feedback(); typeEmoji(value); });
                 row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
@@ -1028,7 +1097,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         return altPopup == null && key.isLetter();
     }
 
-    @Override public boolean centralTouch() { return !emoji; }
+    /** Panels with scrolling lists (emoji, clipboard, all candidates) take touches themselves. */
+    @Override public boolean centralTouch() {
+        return !emoji && !clipboardPanel && !(candidatesExpanded && japaneseInput && !romaji.isEmpty());
+    }
 
     @Override public boolean isHolding(KeyView key) { return altPopup != null; }
 
@@ -1226,23 +1298,30 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (!id.equals("space")) lastSpaceTime = 0;
         switch (id) {
             case "🌐": changeLanguage(); return;
+            case "▴": candidatesExpanded = false; rebuildKeys(); renderSuggestions(); return;
             case "☺":
                 finishRomaji();
+                clipboardPanel = false;
                 emoji = true;
                 if (recentEmoji().length == 0 && emojiCategory == 0) emojiCategory = 1;
                 rebuildKeys();
                 renderSuggestions();
                 return;
-            case "?123": finishRomaji(); symbols = true; symbolsPage2 = false; emoji = false; rebuildKeys(); renderSuggestions(); return;
+            case "?123": finishRomaji(); clipboardPanel = false; symbols = true; symbolsPage2 = false; emoji = false; rebuildKeys(); renderSuggestions(); return;
             case "=\\<": symbolsPage2 = true; rebuildKeys(); return;
             case "ABC":
-                finishRomaji(); symbols = false; symbolsPage2 = false; emoji = false;
+                finishRomaji(); symbols = false; symbolsPage2 = false; emoji = false; clipboardPanel = false;
                 rebuildKeys(); updateAutoShift(); renderSuggestions(); return;
             case "⇧": onShiftKey(); return;
             case "⌫": autoSpace = false; backspace(); break;
             case "space":
                 autoSpace = false;
                 if (japaneseInput && !symbols && !numberField) {
+                    if (!romaji.isEmpty() && !jaCandidates.isEmpty()) {
+                        // Space converts: each press moves to the next candidate, as in Japanese keyboards.
+                        selectJapaneseCandidate((jaSelected + 1) % jaCandidates.size());
+                        break;
+                    }
                     finishRomaji(); ic.commitText(" ", 1);
                 } else {
                     CharSequence lastTwo = ic.getTextBeforeCursor(2, 0);
@@ -1287,6 +1366,13 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 autoSpace = false;
                 lastAutoOriginal = "";
                 lastAutoCorrected = "";
+                if (japaneseInput && !romaji.isEmpty()) {
+                    // Enter confirms what's being composed (the highlighted conversion or the kana).
+                    finishRomaji();
+                    renderSuggestions();
+                    queueTranslation();
+                    return;
+                }
                 finishRomaji();
                 EditorInfo info = getCurrentInputEditorInfo();
                 int action = info == null ? EditorInfo.IME_ACTION_NONE : (info.imeOptions & EditorInfo.IME_MASK_ACTION);
@@ -1303,8 +1389,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 lastAutoCorrected = "";
                 if (japaneseInput && !symbols && !numberField && id.length() == 1
                         && id.charAt(0) >= 'a' && id.charAt(0) <= 'z') {
-                    romaji += id;
-                    ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+                    typeRomaji(ic, id);
                 } else {
                     finishRomaji();
                     String str = id;
@@ -1416,6 +1501,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         clearTaps();
         finishRomaji();
         japaneseInput = !japaneseInput;
+        if (japaneseInput) JapaneseEngine.warmUp(this);
+        clipboardPanel = false;
+        candidatesExpanded = false;
+        jaCandidates = new ArrayList<>();
+        jaSelected = -1;
         shift = false;
         capsLock = false;
         symbols = false;
@@ -1433,9 +1523,14 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private void finishRomaji() {
         if (romaji.isEmpty()) return;
+        KanaKanjiConverter.Candidate chosen = currentCandidate();
+        if (chosen != null) { commitJapanese(chosen, false); return; }
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) ic.commitText(RomajiKana.convert(romaji, true), 1);
         romaji = "";
+        jaCandidates = new ArrayList<>();
+        jaSelected = -1;
+        if (candidatesExpanded) { candidatesExpanded = false; rebuildKeys(); }
     }
 
     private String lastAutoOriginal = "";
@@ -1479,12 +1574,27 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             return;
         }
         clearGlide();
+        if (!romaji.isEmpty() && jaSelected >= 0) {
+            // Undo the conversion choice first, back to the kana.
+            jaSelected = -1;
+            ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+            renderSuggestions();
+            showComposingNotes();
+            return;
+        }
         if (!romaji.isEmpty()) {
             romaji = romaji.substring(0, romaji.length() - 1);
+            refreshJapaneseCandidates();
             if (romaji.isEmpty()) {
                 ic.setComposingText("", 1);
                 ic.finishComposingText();
-            } else ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+                if (candidatesExpanded) { candidatesExpanded = false; rebuildKeys(); }
+                if (learningMode) showPanel(false);
+            } else {
+                ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+                if (candidatesExpanded) rebuildKeys();
+                showComposingNotes();
+            }
         } else {
             if (!ic.deleteSurroundingTextInCodePoints(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
         }
@@ -1569,7 +1679,15 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private void renderSuggestions() {
         if (suggestionsContainer == null) return;
         suggestionsContainer.removeAllViews();
-        TextView swap = toolbarButton("⇄", 0xffd9e7ff);
+        if (listening) {
+            suggestionLabel("🎤 Listening… tap to stop", this::toggleVoice);
+            return;
+        }
+        if (japaneseInput && !romaji.isEmpty() && !privateField) {
+            renderJapaneseCandidates();
+            return;
+        }
+        TextView swap = toolbarButton("⇄", stripText);
         suggestionsContainer.addView(swap, new LinearLayout.LayoutParams(dp(36), -1));
         swap.setOnClickListener(v -> changeLanguage());
         boolean english = !japaneseInput && !privateField && !numberField && !emoji;
@@ -1617,7 +1735,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (translateView.getParent() instanceof android.view.ViewGroup)
                 ((android.view.ViewGroup) translateView.getParent()).removeView(translateView);
             suggestionsContainer.addView(translateView, new LinearLayout.LayoutParams(0, -1, 1));
-            TextView explain = toolbarButton("?", 0xffcdd5e2);
+            TextView explain = toolbarButton("?", stripText);
             suggestionsContainer.addView(explain, new LinearLayout.LayoutParams(dp(32), -1));
             explain.setOnClickListener(v -> toggleExplanation());
             return;
@@ -1627,7 +1745,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             return;
         }
         if (japaneseInput) {
-            suggestionLabel("Romaji → ひらがな", null);
+            suggestionsContainer.addView(learnButton(), new LinearLayout.LayoutParams(dp(36), -1));
+            suggestionLabel(JapaneseEngine.dictionaryIfReady() == null ? "Romaji → かな" : "Romaji → かな・漢字", null);
+            addUtilityIcons();
             return;
         }
         if (emoji) {
@@ -1636,9 +1756,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         }
 
         // 4. Next-word predictions.
-        TextView lesson = toolbarButton("学", 0xffd9e7ff);
-        suggestionsContainer.addView(lesson, new LinearLayout.LayoutParams(dp(36), -1));
-        lesson.setOnClickListener(v -> showLearningTip());
+        suggestionsContainer.addView(learnButton(), new LinearLayout.LayoutParams(dp(36), -1));
         boolean capitalize = shift && !capsLock;
         List<String> options = new ArrayList<>();
         for (String s : AdaptiveLearning.predict(this, previousCompletedWord, "", 3))
@@ -1653,6 +1771,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (i > 0) divider();
             suggestionSlot(s, false, s == null ? null : () -> applySuggestion(s), s);
         }
+        addUtilityIcons();
     }
 
     private static void addCandidate(List<String> options, String candidate, String typed, String correction) {
@@ -1665,7 +1784,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private void divider() {
         View line = new View(this);
-        line.setBackgroundColor(0x33ffffff);
+        line.setBackgroundColor(stripDivider);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(1), dp(20));
         suggestionsContainer.addView(line, lp);
     }
@@ -1674,7 +1793,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private void suggestionSlot(String text, boolean bold, Runnable action, String forgettable) {
         TextView view = new TextView(this);
         view.setText(text == null ? "" : text);
-        view.setTextColor(0xffd6e2f2);
+        view.setTextColor(stripText);
         view.setTextSize(15);
         view.setGravity(Gravity.CENTER);
         view.setMaxLines(1);
@@ -1696,7 +1815,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private void suggestionLabel(String text, Runnable action) {
         TextView view = new TextView(this);
         view.setText(text);
-        view.setTextColor(0xffd6e2f2);
+        view.setTextColor(stripText);
         view.setTextSize(13);
         view.setGravity(Gravity.CENTER);
         view.setMaxLines(1);
@@ -1839,20 +1958,570 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private void toggleExplanation() {
         explaining = !explaining;
-        if (explanationView == null) return;
-        explanationView.setVisibility(explaining ? View.VISIBLE : View.GONE);
+        if (learnPanel == null) return;
+        showPanel(explaining);
         if (explaining) updateExplanation();
     }
 
+    /** Notes for the current translation: a direct tip if there is one, then word by word. */
     private void updateExplanation() {
         if (explanationView == null) return;
-        explanationView.setText(GrammarTips.explain(latestSourceTrim, latestTranslation));
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        String japanese = japaneseInput ? latestSourceTrim : latestTranslation;
+        StringBuilder b = new StringBuilder();
+        String tip = GrammarTips.explain(latestSourceTrim, latestTranslation);
+        if (!tip.startsWith("Detailed grammar notes aren't included")) b.append(tip);
+        if (dict != null && japanese != null && Kana.isJapanese(japanese)) {
+            String words = JapaneseExplainer.explainText(japanese, dict);
+            if (!words.isEmpty()) { if (b.length() > 0) b.append("\n\n"); b.append(words); }
+        }
+        if (b.length() == 0) b.append(tip);
+        explanationView.setText(b.toString());
+        explanationView.scrollTo(0, 0);
+        clearPanelActions();
+        if (japanese != null && Kana.isJapanese(japanese)) panelAction("🔊 Listen", () -> speak(japanese));
+        panelAction("✕", () -> { explaining = false; showPanel(false); });
     }
 
-    private void showLearningTip() {
-        if (privateField || numberField || explanationView == null) return;
-        explanationView.setText(JapaneseLearning.next(this));
-        explanationView.setVisibility(View.VISIBLE);
+    // ----- Learning mode ---------------------------------------------------------------------
+
+    private void showPanel(boolean show) {
+        if (learnPanel != null) learnPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void styleLearnPanel() {
+        if (learnPanel == null) return;
+        learnPanel.setBackground(round(lightKeys ? 0xffdfe6f2 : 0xff2b3445, 10));
+        explanationView.setTextColor(lightKeys ? 0xff1d2733 : 0xffd6e8ff);
+    }
+
+    private void clearPanelActions() { if (learnActions != null) learnActions.removeAllViews(); }
+
+    private void panelAction(String label, Runnable action) {
+        if (learnActions == null) return;
+        TextView v = toolbarButton(label, lightKeys ? 0xff1a56b8 : 0xff9cc2ff);
+        v.setTextSize(13);
+        v.setPadding(dp(10), 0, dp(10), 0);
+        v.setOnClickListener(x -> { feedback(); action.run(); });
+        learnActions.addView(v, new LinearLayout.LayoutParams(-2, -1));
+    }
+
+    private void toggleLearningMode() {
+        learningMode = !learningMode;
+        appearance.edit().putBoolean("learning_mode", learningMode).apply();
+        if (learningMode) {
+            explanationView.setText("学 Learning mode is on. Type Japanese in romaji to see readings, meanings and grammar "
+                    + "for each word; switch to English to see your translations broken down word by word. "
+                    + "Save words as flashcards with ★. Long-press 学 for lessons, flashcards and progress.");
+            clearPanelActions();
+            panelAction("Open lessons", this::openLearn);
+            panelAction("✕", () -> showPanel(false));
+            showPanel(true);
+        } else {
+            showPanel(false);
+        }
+        renderSuggestions();
+    }
+
+    private void openLearn() {
+        Intent intent = new Intent(this, LearnActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+    }
+
+    private TextView learnButton() {
+        TextView lesson = toolbarButton("学", learningMode ? accentText : stripText);
+        lesson.setTextSize(15);
+        if (learningMode) lesson.setBackground(round(accentColor, 8));
+        lesson.setOnClickListener(v -> { feedback(); toggleLearningMode(); });
+        lesson.setOnLongClickListener(v -> { openLearn(); return true; });
+        return lesson;
+    }
+
+    /** While composing in learning mode: romaji, kana and what the highlighted conversion means. */
+    private void showComposingNotes() {
+        if (!learningMode || privateField || learnPanel == null) return;
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        String kana = lookupKana();
+        StringBuilder b = new StringBuilder();
+        b.append(romaji).append(" → ").append(RomajiKana.convert(romaji, false));
+        KanaKanjiConverter.Candidate c = currentCandidate();
+        if (c == null) c = bestConversion();
+        if (c != null && dict != null) {
+            String notes = JapaneseExplainer.explainCandidate(c, dict);
+            if (!notes.isEmpty()) b.append("\n").append(notes);
+        } else if (dict == null) b.append("\nLoading the dictionary…");
+        explanationView.setText(b.toString());
+        explanationView.scrollTo(0, 0);
+        clearPanelActions();
+        final KanaKanjiConverter.Candidate shown = c;
+        if (shown != null) addSaveAction(shown);
+        if (!kana.isEmpty()) panelAction("🔊", () -> speak(kana));
+        showPanel(true);
+    }
+
+    /** After committing Japanese in learning mode: explain it and check for common mistakes. */
+    private void showCommittedNotes(KanaKanjiConverter.Candidate c) {
+        if (!learningMode || privateField || learnPanel == null) return;
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence before = ic == null ? null : ic.getTextBeforeCursor(40, 0);
+        JapaneseExplainer.Issue issue = JapaneseExplainer.check(before == null ? "" : before.toString());
+        StringBuilder b = new StringBuilder();
+        if (issue != null) b.append("✎ ").append(issue.wrong).append(" → ").append(issue.right).append("\n").append(issue.note);
+        if (c != null && dict != null) {
+            String notes = JapaneseExplainer.explainCandidate(c, dict);
+            if (!notes.isEmpty()) { if (b.length() > 0) b.append("\n\n"); b.append(notes); }
+        }
+        if (b.length() == 0) { showPanel(false); return; }
+        explanationView.setText(b.toString());
+        explanationView.scrollTo(0, 0);
+        clearPanelActions();
+        if (issue != null) panelAction("✎ Fix", () -> applyFix(issue));
+        if (c != null) addSaveAction(c);
+        if (c != null) panelAction("🔊", () -> speak(c.text));
+        panelAction("✕", () -> showPanel(false));
+        showPanel(true);
+    }
+
+    private void applyFix(JapaneseExplainer.Issue issue) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(issue.wrong.length(), 0);
+        if (before == null || !before.toString().equals(issue.wrong)) return;
+        lastKeyTime = SystemClock.uptimeMillis();
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(issue.wrong.length(), 0);
+        ic.commitText(issue.right, 1);
+        ic.endBatchEdit();
+        showPanel(false);
+        queueTranslation();
+    }
+
+    /** ★ saves the candidate's main dictionary word as a flashcard. */
+    private void addSaveAction(KanaKanjiConverter.Candidate c) {
+        JapaneseDictionary.Entry word = mainWord(c);
+        if (word == null) return;
+        boolean saved = StudyStore.get(this).has("word", word.surface);
+        panelAction(saved ? "★ Saved" : "☆ Save " + word.surface, () -> {
+            KanjiDictionary k = JapaneseEngine.kanjiIfReady();
+            int level = k == null ? 0 : k.wordLevel(word.surface);
+            boolean added = StudyStore.get(this).add(new Srs.Card("word", word.surface, word.reading,
+                    JapaneseExplainer.shortGloss(word.gloss), level, "saved", StudyStore.today()));
+            Toast.makeText(this, added ? "Saved " + word.surface + " to your flashcards" : "Already in your flashcards",
+                    Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    /** The content word of a candidate (skipping particles), for saving and recording. */
+    private static JapaneseDictionary.Entry mainWord(KanaKanjiConverter.Candidate c) {
+        if (c.entry != null) return c.entry;
+        if (c.segments == null) return null;
+        JapaneseDictionary.Entry best = null;
+        for (KanaKanjiConverter.Segment s : c.segments) {
+            if (s.entry == null || s.entry.hasPos("prt") || s.entry.hasPos("cop") || s.entry.hasPos("aux")) continue;
+            if (best == null || s.reading.length() > best.reading.length()) best = s.entry;
+        }
+        return best;
+    }
+
+    private void speak(String text) {
+        if (text == null || text.isEmpty()) return;
+        if (tts == null) {
+            tts = new android.speech.tts.TextToSpeech(this, status -> {
+                ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS;
+                if (ttsReady) {
+                    int r = tts.setLanguage(Locale.JAPAN);
+                    if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                        Toast.makeText(this, "Install Japanese voice data in Android's text-to-speech settings", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "koto");
+                } else Toast.makeText(this, "Text-to-speech isn't available", Toast.LENGTH_SHORT).show();
+            });
+            return;
+        }
+        if (ttsReady) tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "koto");
+    }
+
+    // ----- Japanese conversion ---------------------------------------------------------------
+
+    /** The kana typed so far, with a trailing unfinished consonant left off (for lookups). */
+    private String lookupKana() {
+        String k = RomajiKana.convert(romaji, true);
+        int end = k.length();
+        while (end > 0 && k.charAt(end - 1) < 0x80) end--;
+        return k.substring(0, end);
+    }
+
+    private void refreshJapaneseCandidates() {
+        jaSelected = -1;
+        String kana = lookupKana();
+        JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+        if (kana.isEmpty()) { jaCandidates = new ArrayList<>(); return; }
+        if (dict == null) {
+            JapaneseEngine.warmUp(this);
+            jaCandidates = new ArrayList<>();
+            return;
+        }
+        try {
+            jaCandidates = new ArrayList<>(KanaKanjiConverter.candidates(dict, kana, 48));
+        } catch (RuntimeException e) {
+            jaCandidates = new ArrayList<>();
+        }
+    }
+
+    private KanaKanjiConverter.Candidate currentCandidate() {
+        return jaSelected >= 0 && jaSelected < jaCandidates.size() ? jaCandidates.get(jaSelected) : null;
+    }
+
+    private KanaKanjiConverter.Candidate bestConversion() {
+        for (KanaKanjiConverter.Candidate c : jaCandidates) if (!"kana".equals(c.kind)) return c;
+        return null;
+    }
+
+    /** Space while composing: step through the candidates, showing each in the text. */
+    private void selectJapaneseCandidate(int index) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || jaCandidates.isEmpty()) return;
+        jaSelected = index;
+        ic.setComposingText(jaCandidates.get(index).text, 1);
+        lastKeyTime = SystemClock.uptimeMillis();
+        if (candidatesExpanded) rebuildKeys();
+        renderSuggestions();
+        showComposingNotes();
+    }
+
+    /** Type romaji letter in Japanese mode. */
+    private void typeRomaji(InputConnection ic, String letter) {
+        if (jaSelected >= 0) {
+            // A letter after choosing a conversion: keep that choice and start the next word.
+            KanaKanjiConverter.Candidate chosen = currentCandidate();
+            if (chosen != null) commitJapanese(chosen, false);
+        }
+        romaji += letter;
+        refreshJapaneseCandidates();
+        ic.setComposingText(RomajiKana.convert(romaji, false), 1);
+        if (candidatesExpanded) rebuildKeys();
+        renderSuggestions();
+        showComposingNotes();
+    }
+
+    /** Put a conversion in the text and learn from it. */
+    private void commitJapanese(KanaKanjiConverter.Candidate c, boolean refresh) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        lastKeyTime = SystemClock.uptimeMillis();
+        ic.commitText(c.text, 1);
+        learnFromJapanese(c);
+        romaji = "";
+        jaCandidates = new ArrayList<>();
+        jaSelected = -1;
+        if (candidatesExpanded) { candidatesExpanded = false; rebuildKeys(); }
+        if (refresh) {
+            renderSuggestions();
+            queueTranslation();
+            showCommittedNotes(c);
+        }
+    }
+
+    private void learnFromJapanese(KanaKanjiConverter.Candidate c) {
+        if (privateField || c.segments == null) return;
+        for (KanaKanjiConverter.Segment s : c.segments) {
+            if (s.entry == null) continue;
+            if (!s.surface.equals(s.reading)) JapaneseEngine.learnChoice(this, s.reading, s.surface);
+            boolean content = !(s.entry.hasPos("prt") || s.entry.hasPos("cop") || s.entry.hasPos("aux") || s.entry.hasPos("auxv"));
+            if (content && (Kana.hasKanji(s.surface) || s.reading.length() >= 3))
+                JapaneseEngine.recordUse(this, s.entry.surface, s.entry.reading, JapaneseExplainer.shortGloss(s.entry.gloss));
+        }
+    }
+
+    private void renderJapaneseCandidates() {
+        suggestionsContainer.addView(learnButton(), new LinearLayout.LayoutParams(dp(36), -1));
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = horizontal();
+        scroll.addView(row, new android.widget.HorizontalScrollView.LayoutParams(-2, -1));
+        suggestionsContainer.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
+        if (jaCandidates.isEmpty()) {
+            String kana = RomajiKana.convert(romaji, false);
+            TextView hint = toolbarButton(JapaneseEngine.dictionaryIfReady() == null ? kana + "  · loading dictionary…" : kana, stripText);
+            hint.setPadding(dp(10), 0, dp(10), 0);
+            row.addView(hint, new LinearLayout.LayoutParams(-2, -1));
+            return;
+        }
+        View selectedView = null;
+        int limit = Math.min(jaCandidates.size(), 24);
+        for (int i = 0; i < limit; i++) {
+            final KanaKanjiConverter.Candidate c = jaCandidates.get(i);
+            TextView cell = candidateCell(c, i == jaSelected || (jaSelected < 0 && i == 0));
+            if (i == jaSelected) selectedView = cell;
+            row.addView(cell, new LinearLayout.LayoutParams(-2, -1));
+        }
+        TextView more = toolbarButton(candidatesExpanded ? "▴" : "▾", stripText);
+        more.setTextSize(16);
+        more.setOnClickListener(v -> { feedback(); candidatesExpanded = !candidatesExpanded; rebuildKeys(); renderSuggestions(); });
+        suggestionsContainer.addView(more, new LinearLayout.LayoutParams(dp(36), -1));
+        if (selectedView != null) {
+            final View target = selectedView;
+            scroll.post(() -> scroll.smoothScrollTo(Math.max(0, target.getLeft() - dp(48)), 0));
+        }
+    }
+
+    private TextView candidateCell(KanaKanjiConverter.Candidate c, boolean highlighted) {
+        TextView cell = new TextView(this);
+        cell.setText(c.text);
+        cell.setTextSize(17);
+        cell.setTextColor(stripText);
+        cell.setGravity(Gravity.CENTER);
+        cell.setSingleLine(true);
+        cell.setPadding(dp(12), 0, dp(12), 0);
+        if (highlighted) {
+            cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            if (jaSelected >= 0) cell.setBackground(round(pressedColor(surfaceColor), 8));
+        }
+        cell.setOnClickListener(v -> { feedback(); commitJapanese(c, true); });
+        cell.setOnLongClickListener(v -> {
+            // Long-press: explain this candidate without choosing it.
+            JapaneseDictionary dict = JapaneseEngine.dictionaryIfReady();
+            if (dict == null || learnPanel == null) return true;
+            explanationView.setText(JapaneseExplainer.explainCandidate(c, dict));
+            explanationView.scrollTo(0, 0);
+            clearPanelActions();
+            addSaveAction(c);
+            panelAction("🔊", () -> speak(c.reading));
+            panelAction("✕", () -> showPanel(false));
+            showPanel(true);
+            return true;
+        });
+        return cell;
+    }
+
+    /** All candidates in a grid in place of the keys (the ▾ button). */
+    private void buildCandidatePanel() {
+        int rows = numberRow ? 5 : 4;
+        int total = rows * dp(keyHeight);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(grid, new ScrollView.LayoutParams(-1, -2));
+        int perRow = 4;
+        for (int start = 0; start < jaCandidates.size(); start += perRow) {
+            LinearLayout row = horizontal();
+            for (int i = start; i < start + perRow; i++) {
+                if (i >= jaCandidates.size()) { row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1)); continue; }
+                KanaKanjiConverter.Candidate c = jaCandidates.get(i);
+                TextView cell = candidateCell(c, i == jaSelected);
+                cell.setTextColor(keyText);
+                cell.setBackground(keyBackground(i == jaSelected ? pressedColor(keyColor) : keyColor));
+                cell.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(-1, dp(keyHeight)));
+        }
+        keysContainer.addView(scroll, new LinearLayout.LayoutParams(-1, Math.max(dp(80), total - dp(keyHeight))));
+        keyRow(new String[] {"▴", "space", "⌫", "↵"}, new float[] {1.4f, 4f, 1.4f, 1.4f});
+    }
+
+    // ----- Clipboard -------------------------------------------------------------------------
+
+    private void watchClipboard() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            clipListener = () -> {
+                try {
+                    if (!clipboardHistory) return;
+                    android.content.ClipData clip = cm.getPrimaryClip();
+                    if (clip == null || clip.getItemCount() == 0) return;
+                    android.content.ClipDescription d = clip.getDescription();
+                    // Apps mark copied passwords and codes as sensitive: never keep those.
+                    if (d != null && d.getExtras() != null
+                            && d.getExtras().getBoolean("android.content.extra.IS_SENSITIVE", false)) return;
+                    CharSequence text = clip.getItemAt(0).coerceToText(this);
+                    if (text == null) return;
+                    ClipboardHistory.add(this, text.toString());
+                    if (clipboardPanel) rebuildKeys();
+                } catch (Exception ignored) {
+                    // Android only lets the active keyboard read the clipboard; ignore otherwise.
+                }
+            };
+            cm.addPrimaryClipChangedListener(clipListener);
+        } catch (Exception ignored) {}
+    }
+
+    private void openClipboard() {
+        finishRomaji();
+        clipboardPanel = !clipboardPanel;
+        emoji = false;
+        symbols = false;
+        rebuildKeys();
+        renderSuggestions();
+    }
+
+    private void buildClipboardPanel() {
+        int rows = numberRow ? 5 : 4;
+        int total = rows * dp(keyHeight);
+        LinearLayout header = horizontal();
+        TextView title = toolbarButton("📋  Clipboard", keyText);
+        title.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        title.setPadding(dp(10), 0, 0, 0);
+        header.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView clear = toolbarButton("Clear", keyText);
+        clear.setPadding(dp(14), 0, dp(14), 0);
+        clear.setOnClickListener(v -> { feedback(); ClipboardHistory.clearUnpinned(this); rebuildKeys(); });
+        header.addView(clear, new LinearLayout.LayoutParams(-2, -1));
+        keysContainer.addView(header, new LinearLayout.LayoutParams(-1, dp(36)));
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        List<ClipboardHistory.Item> items = ClipboardHistory.items(this);
+        if (!clipboardHistory) {
+            list.addView(toolbarButton("Clipboard history is off in KotoKey settings", stripText), new LinearLayout.LayoutParams(-1, dp(80)));
+        } else if (items.isEmpty()) {
+            TextView empty = toolbarButton("Text you copy appears here for 24 hours.\nLong-press an item to pin it.", stripText);
+            list.addView(empty, new LinearLayout.LayoutParams(-1, dp(90)));
+        }
+        // Pinned first, then most recent.
+        List<ClipboardHistory.Item> ordered = new ArrayList<>();
+        for (ClipboardHistory.Item i : items) if (i.pinned) ordered.add(i);
+        for (ClipboardHistory.Item i : items) if (!i.pinned) ordered.add(i);
+        for (ClipboardHistory.Item item : ordered) {
+            TextView cell = new TextView(this);
+            cell.setText((item.pinned ? "📌 " : "") + item.text);
+            cell.setTextColor(keyText);
+            cell.setTextSize(14);
+            cell.setMaxLines(2);
+            cell.setEllipsize(TextUtils.TruncateAt.END);
+            cell.setPadding(dp(12), dp(9), dp(12), dp(9));
+            cell.setBackground(round(keyColor, radius + 2));
+            cell.setOnClickListener(v -> {
+                feedback();
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                lastKeyTime = SystemClock.uptimeMillis();
+                ic.commitText(item.text, 1);
+                queueTranslation();
+            });
+            cell.setOnLongClickListener(v -> {
+                feedback();
+                ClipboardHistory.togglePin(this, item.text);
+                Toast.makeText(this, item.pinned ? "Unpinned" : "Pinned — kept until you unpin it", Toast.LENGTH_SHORT).show();
+                rebuildKeys();
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(dp(4), dp(3), dp(4), dp(3));
+            list.addView(cell, lp);
+        }
+        keysContainer.addView(scroll, new LinearLayout.LayoutParams(-1, Math.max(dp(80), total - dp(36) - dp(keyHeight))));
+        keyRow(new String[] {"ABC", "🌐", "space", "⌫"}, new float[] {1.4f, 1.2f, 5f, 1.4f});
+    }
+
+    // ----- Voice typing ----------------------------------------------------------------------
+
+    private void toggleVoice() {
+        if (listening) { stopVoice(); renderSuggestions(); return; }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Allow the microphone for KotoKey to use voice typing", Toast.LENGTH_LONG).show();
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.putExtra("request_microphone", true);
+            startActivity(intent);
+            return;
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "This phone has no speech recognition service (install or enable Google's speech services)",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        finishRomaji();
+        recognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+        recognizer.setRecognitionListener(new android.speech.RecognitionListener() {
+            @Override public void onReadyForSpeech(android.os.Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onEvent(int eventType, android.os.Bundle params) {}
+            @Override public void onPartialResults(android.os.Bundle partial) {
+                String text = firstResult(partial);
+                InputConnection ic = getCurrentInputConnection();
+                if (text != null && ic != null) ic.setComposingText(text, 1);
+            }
+            @Override public void onResults(android.os.Bundle results) {
+                String text = firstResult(results);
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) {
+                    lastKeyTime = SystemClock.uptimeMillis();
+                    if (text == null || text.isEmpty()) { ic.setComposingText("", 1); ic.finishComposingText(); }
+                    else {
+                        ic.setComposingText("", 1);
+                        ic.finishComposingText();
+                        boolean english = !Kana.isJapanese(text);
+                        if (english && needsSpaceBeforeWord(ic)) text = " " + text;
+                        ic.commitText(text, 1);
+                    }
+                }
+                stopVoice();
+                renderSuggestions();
+                queueTranslation();
+            }
+            @Override public void onError(int error) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.finishComposingText();
+                String why = error == android.speech.SpeechRecognizer.ERROR_NO_MATCH
+                        || error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "Didn't catch that"
+                        : error == android.speech.SpeechRecognizer.ERROR_NETWORK
+                        || error == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ? "Voice typing needs a connection or an offline speech pack"
+                        : error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Microphone permission is off"
+                        : "Voice typing stopped";
+                Toast.makeText(KotoKeyboardService.this, why, Toast.LENGTH_SHORT).show();
+                stopVoice();
+                renderSuggestions();
+            }
+        });
+        Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, japaneseInput ? "ja-JP" : "en-US");
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        try {
+            recognizer.startListening(intent);
+            listening = true;
+        } catch (Exception e) {
+            stopVoice();
+            Toast.makeText(this, "Couldn't start voice typing", Toast.LENGTH_SHORT).show();
+        }
+        renderSuggestions();
+    }
+
+    private static String firstResult(android.os.Bundle b) {
+        if (b == null) return null;
+        java.util.ArrayList<String> list = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+        return list == null || list.isEmpty() ? null : list.get(0);
+    }
+
+    private void stopVoice() {
+        listening = false;
+        if (recognizer != null) {
+            try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) {}
+            recognizer = null;
+        }
+    }
+
+    /** 📋 and 🎤 at the right of the strip. */
+    private void addUtilityIcons() {
+        TextView clip = toolbarButton("📋", stripText);
+        clip.setTextSize(15);
+        clip.setOnClickListener(v -> { feedback(); openClipboard(); });
+        suggestionsContainer.addView(clip, new LinearLayout.LayoutParams(dp(34), -1));
+        TextView mic = toolbarButton("🎤", stripText);
+        mic.setTextSize(15);
+        mic.setOnClickListener(v -> { feedback(); toggleVoice(); });
+        suggestionsContainer.addView(mic, new LinearLayout.LayoutParams(dp(34), -1));
     }
 
     private void openSetup() {
