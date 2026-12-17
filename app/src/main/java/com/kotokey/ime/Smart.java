@@ -152,6 +152,8 @@ final class Smart {
             @Override public void onResult(String text) {
                 String clean = cleanJapanese(text);
                 if (clean == null) callback.onError("Unclear answer");
+                // An answer much shorter than the basic translation probably left something out.
+                else if (draft != null && clean.length() * 2 < draft.length()) callback.onError("Answer looked incomplete");
                 else callback.onResult(clean);
             }
             @Override public void onError(String message) { callback.onError(message); }
@@ -206,17 +208,26 @@ final class Smart {
         return 0;
     }
 
-    /** First line of an answer with Japanese in it, without quotes or labels; null if none. */
+    /**
+     * The Japanese in an answer, every line of it (long messages keep their line breaks),
+     * without quotes, labels or trailing notes; null if there is none.
+     */
     static String cleanJapanese(String text) {
         if (text == null) return null;
+        StringBuilder out = new StringBuilder();
         for (String line : text.split("\n")) {
             String s = line.trim();
+            if (s.startsWith("English:")) break;          // the model started another example
             int colon = s.indexOf(':');
             if (colon >= 0 && colon < 24 && !Kana.isJapanese(s.substring(0, colon))) s = s.substring(colon + 1).trim();
             s = s.replaceAll("^[\"'「『*\\s]+|[\"'」』*\\s]+$", "");
-            if (!s.isEmpty() && Kana.isJapanese(s)) return s.length() > 400 ? s.substring(0, 400) : s;
+            if (!s.isEmpty() && Kana.isJapanese(s)) {
+                if (out.length() > 0) out.append('\n');
+                out.append(s);
+            } else if (out.length() > 0 && !s.isEmpty()) break;   // notes or romaji after the answer
         }
-        return null;
+        if (out.length() == 0) return null;
+        return out.length() > 3000 ? out.substring(0, 3000) : out.toString();
     }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }

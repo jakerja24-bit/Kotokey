@@ -176,12 +176,10 @@ public final class BubbleService extends AccessibilityService {
         if(activeTranslator!=null) { activeTranslator.close(); activeTranslator=null; }
         Translator translator=TranslationModels.create(!japanese);
         activeTranslator=translator;
-        translator.translate(text).addOnSuccessListener(value -> {
+        TranslationModels.translateLong(translator, text, !japanese, value -> {
             if(request!=generation || card==null) return;
+            if(value==null) { result.setText("Translation unavailable. Check your downloaded models."); return; }
             translated=value; result.setText(value); scheduleHide();
-        }).addOnFailureListener(error -> {
-            if(request!=generation || card==null) return;
-            result.setText("Translation unavailable. Check your downloaded models.");
         });
     }
     @Override public void onInterrupt() { hideCard(); }

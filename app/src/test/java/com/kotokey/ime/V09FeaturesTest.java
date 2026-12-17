@@ -58,6 +58,7 @@ public class V09FeaturesTest {
         assertEquals("今日は何してる？", Smart.cleanJapanese("Natural Japanese: 「今日は何してる？」"));
         assertEquals("ありがとう", Smart.cleanJapanese("Sure!\n\"ありがとう\"\n(arigatou)"));
         assertNull(Smart.cleanJapanese("I can't help with that."));
+        assertEquals("遅れてごめん。\n7時に会おう。", Smart.cleanJapanese("Japanese: 遅れてごめん。\n7時に会おう。\n(okurete gomen)"));
     }
 
     @Test public void releaseTagsGiveBuildNumbers() {

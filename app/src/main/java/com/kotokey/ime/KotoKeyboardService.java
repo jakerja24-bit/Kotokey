@@ -2043,7 +2043,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String activePhraseRaw() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return "";
-        CharSequence context = ic.getTextBeforeCursor(240, 0);
+        CharSequence context = ic.getTextBeforeCursor(TranslationText.MAX_CHARS + 200, 0);
         if (context == null) return "";
         return TranslationText.activePhrase(context.toString());
     }
@@ -2063,23 +2063,25 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             // Do not replace a useful preview with a flashing loading message.
             Translator translator = japaneseInput ? jaToEn : enToJa;
             if (translator == null) return;
-            translator.translate(source)
-                    .addOnSuccessListener(result -> {
-                        if (version != requestVersion || translateView == null) return;
-                        latestTranslation = JapaneseStyle.rewrite(this, result, japaneseInput);
-                        smartTranslation = false;
-                        latestSourceRaw = sourceRaw;
-                        latestSourceTrim = source;
-                        updateTranslationBar();
-                        if (explaining) updateExplanation();
-                        if (!japaneseInput) queueSmartRestyle(version, source, result);
-                    })
-                    .addOnFailureListener(error -> {
-                        if (version == requestVersion && translateView != null)
-                            translateView.setText("Translation unavailable. Open Setup and check the models.");
-                    });
+            // Whole message for context; only very long ones are split, between sentences.
+            boolean toJapanese = !japaneseInput;
+            TranslationModels.translateLong(translator, source, toJapanese, result -> {
+                if (version != requestVersion || translateView == null) return;
+                if (result == null) {
+                    translateView.setText("Translation unavailable. Open Setup and check the models.");
+                    return;
+                }
+                latestTranslation = JapaneseStyle.rewrite(this, result, japaneseInput);
+                smartTranslation = false;
+                latestSourceRaw = sourceRaw;
+                latestSourceTrim = source;
+                updateTranslationBar();
+                if (explaining) updateExplanation();
+                if (toJapanese) queueSmartRestyle(version, source, result);
+            });
         };
-        handler.postDelayed(pendingTranslate, 170);
+        // Long messages wait a little longer for a typing pause before translating everything again.
+        handler.postDelayed(pendingTranslate, Math.min(600, 170 + source.length() / 3));
     }
 
     /**
@@ -2111,7 +2113,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (privateField || numberField || latestTranslation.isEmpty() || latestSourceRaw.isEmpty()) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        CharSequence before = ic.getTextBeforeCursor(240, 0);
+        CharSequence before = ic.getTextBeforeCursor(latestSourceRaw.length() + 10, 0);
         if (before == null || !before.toString().endsWith(latestSourceRaw)) {
             queueTranslation(); return;
         }

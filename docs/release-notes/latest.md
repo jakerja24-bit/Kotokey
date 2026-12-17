@@ -1,8 +1,9 @@
-# KotoKey v0.9.1 — more natural AI translations
+# KotoKey v0.9.2 — full-message translation
 
-versionCode 17 · installs over v0.9.0.
+versionCode 18 · installs over v0.9.1.
 
-- **The translation bar says which engine made each translation:** `✨ AI` (on-device Gemini Nano, Smart mode) or `⇄ Basic` (the offline translator).
-- **Easier to switch the AI on:** when your phone supports Gemini Nano but hasn't downloaded it, Settings shows "✨ Turn on AI translations" at the top. Phones without it get a note saying so. The keyboard checks again every few minutes until the model is ready.
-- **Better AI translations:** each style now gives the on-device model example messages showing how a native speaker would text them. It translates the meaning instead of rewording the basic translator's stiff version, keeps names like ChatGPT in English, and fixes obvious typos first.
-- Everything still runs on the phone; nothing is sent to a server.
+- **The whole message is translated**, not just the last sentence. Before, only the text after the last ". " (and at most 240 characters) was translated, so long or multi-sentence messages came out partly translated.
+- **Context is kept:** messages up to about 300 characters are translated in one go. Longer ones are split only between whole sentences, into the biggest groups that fit, because the offline model drops words from very long input. Sentences are never cut in the middle.
+- Line breaks are kept. Tapping the translation replaces the whole message.
+- The ✨ AI (Smart mode) always sees the whole message, keeps every line of its answer (before, only the first line was kept), and an answer that looks cut short is ignored in favour of the basic translation.
+- The same fix applies to "Translate" on selected text and to the floating bubble.
