@@ -18,8 +18,8 @@ android {
         applicationId 'com.kotokey.ime'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '0.6.1-gboard-typing-beta'
+        versionCode 14
+        versionName '0.7.0-gboard-accuracy-beta'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

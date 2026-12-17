@@ -111,10 +111,19 @@ public final class MainActivity extends Activity {
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(pick, PICK_BACKGROUND);
         });
-        slider("Keyboard height · Gboard-like default", "height", 42, 66, 48);
-        slider("Key spacing", "spacing", 0, 5, 1);
-        slider("Key rounding", "radius", 2, 18, 6);
+        slider("Key height · Gboard default 54", "height", 42, 66, 54);
+        slider("Key spacing · Gboard default 3", "spacing", 0, 6, 3);
+        slider("Key rounding", "radius", 2, 18, 7);
         slider("Letter size", "font", 16, 28, 22);
+        button("Reset size & spacing to Gboard proportions", () -> {
+            appearance.edit().remove("height").remove("spacing").remove("radius").remove("font").apply();
+            recreate();
+        });
+        paragraph("Touch zones learn where your fingers land on each key as you type words correctly, so the keyboard gets more accurate for you over time.");
+        button("Reset touch calibration", () -> {
+            getSharedPreferences("touch_model_v1", MODE_PRIVATE).edit().clear().apply();
+            android.widget.Toast.makeText(this, "Touch calibration reset", android.widget.Toast.LENGTH_SHORT).show();
+        });
 
         section("Try the keyboard");
         EditText trial = new EditText(this);
@@ -131,7 +140,7 @@ public final class MainActivity extends Activity {
         tp.setMargins(0, dp(8), 0, dp(16)); root.addView(trial, tp);
 
         section("What works in this version");
-        paragraph("English QWERTY with glide typing, Gboard-style 3-slot suggestions and autocorrect (tap the left word to keep what you typed), auto-capitalization, caps lock, double-space period, long-press accents and symbols, space-bar cursor and swipe-to-delete, built-in emoji panel, two symbol pages, romanized Japanese → hiragana, password-safe typing, live EN↔JA translation, and tap-to-replace translated text.");
+        paragraph("English QWERTY with Gboard proportions, adaptive touch zones that learn your typing, a 38,000-word dictionary, glide typing, Gboard-style 3-slot suggestions and touch-aware autocorrect (tap the left word to keep what you typed), auto-capitalization, caps lock, double-space period, long-press accents and symbols, space-bar cursor and swipe-to-delete, built-in emoji panel, two symbol pages, romanized Japanese → hiragana, password-safe typing, live EN↔JA translation, and tap-to-replace translated text.");
         paragraph("Not yet included: voice typing, clipboard history, kanji conversion, and per-word grammar explanations. Glide typing and autocorrect use an offline dictionary and your own typing history, so they are good but not Gboard's cloud-trained model. Japanese mode produces hiragana, not kanji.");
         section("Privacy");
         paragraph("No ads or analytics. Translation runs on-device after the ML Kit models download. The app requests internet access to download those language models. Do not use an untested keyboard for sensitive data until you trust it.");

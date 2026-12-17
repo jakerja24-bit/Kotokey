@@ -1,10 +1,10 @@
 # KotoKey — English ↔ Japanese Android keyboard
 
-**Status:** v0.6.1 beta. Builds on GitHub Actions; not yet tested on a device by the developer tooling.
+**Status:** v0.7.0 beta. Builds on GitHub Actions; not yet tested on a device by the developer tooling.
 
 KotoKey is a native Android `InputMethodService` that can be selected as your **default keyboard**. It provides English QWERTY, basic suggestions and common typo correction, numeric/symbol keys, romaji-to-hiragana entry, and live bidirectional translation via Google's on-device ML Kit models. Tapping the translation bar attempts to replace the currently typed phrase. A small built-in notes panel explains several common greetings.
 
-v0.6 adds Gboard-style typing: glide (swipe) typing, a 3-slot suggestion strip with autocorrect, auto-capitalization, caps lock, double-space period, long-press accents/symbols, space-bar cursor control, swipe-to-delete, a built-in emoji panel and a second symbols page (see `V0.6_GBOARD_TYPING_NOTES.md`). It does *not* yet have voice input, clipboard history, kanji conversion, or rich grammar explanations. It has not undergone device accessibility, security, or app compatibility testing. Avoid typing sensitive data until you have assessed the app.
+v0.7 adds touch-aware autocorrect, adaptive touch zones, Gboard proportions and a 38k-word dictionary (see `docs/release-notes/V0.7_ACCURACY_NOTES.md`). v0.6 added Gboard-style typing: glide (swipe) typing, a 3-slot suggestion strip with autocorrect, auto-capitalization, caps lock, double-space period, long-press accents/symbols, space-bar cursor control, swipe-to-delete, a built-in emoji panel and a second symbols page (see `docs/release-notes/`). It does *not* yet have voice input, clipboard history, kanji conversion, or rich grammar explanations. It has not undergone device accessibility, security, or app compatibility testing. Avoid typing sensitive data until you have assessed the app.
 
 ## Repository layout
 
@@ -57,5 +57,11 @@ Google ML Kit translation guide: https://developers.google.com/ml-kit/language/t
 - `WordSuggestions.java`: basic dictionary/typo suggestions.
 - `GestureTyping.java` / `KeyboardSurface.java`: glide typing decoder and gesture capture.
 - `KeyAlternates.java`, `EmojiData.java`, `TypingText.java`: long-press accents, emoji panel, editing helpers.
+- `Lexicon.java`, `Autocorrect.java`: dictionary and touch-aware autocorrect/suggestions.
+- `TouchModel.java`: per-user touch calibration (adaptive touch zones).
+
+## Word list credits
+
+`app/src/main/assets/english_frequency.tsv` is derived from [wordfreq](https://github.com/rspeer/wordfreq) data by Robyn Speer (CC BY-SA 4.0) and filtered with the [SCOWL](http://wordlist.aspell.net/) American English word list by Kevin Atkinson. The word list file is shared under CC BY-SA 4.0.
 - `GrammarTips.java`: small example explanations.
 - `.github/workflows/build-apk.yml`: GitHub Actions build (runs unit tests, then builds the APK).

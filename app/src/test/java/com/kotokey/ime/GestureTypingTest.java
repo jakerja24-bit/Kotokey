@@ -16,6 +16,12 @@ public class GestureTypingTest {
         return centers;
     }
 
+    private static Lexicon lexicon(Map<String, Integer> words) {
+        Lexicon lexicon = new Lexicon();
+        lexicon.build(words, Collections.<String>emptyList());
+        return lexicon;
+    }
+
     private static List<float[]> swipe(Map<Character, float[]> keys, String word, long seed) {
         Random random = new Random(seed);
         List<float[]> path = new ArrayList<>();
@@ -39,10 +45,11 @@ public class GestureTypingTest {
         String[] words = {"hello", "help", "hero", "the", "tie", "you", "your", "love", "live", "good", "god",
                 "thanks", "think", "morning", "keyboard", "together", "because", "tomorrow", "japanese"};
         for (int i = 0; i < words.length; i++) dictionary.put(words[i], 1000 - i * 10);
+        Lexicon lexicon = lexicon(dictionary);
         Map<Character, float[]> keys = layout();
         GestureTyping decoder = new GestureTyping(keys, W);
         for (String word : new String[] {"hello", "thanks", "morning", "keyboard", "together", "tomorrow", "japanese", "love"}) {
-            List<String> result = decoder.decode(swipe(keys, word, word.hashCode()), dictionary, null, 3);
+            List<String> result = decoder.decode(swipe(keys, word, word.hashCode()), lexicon, "", null, 3);
             assertFalse("no result for " + word, result.isEmpty());
             assertEquals(word, result.get(0));
         }
@@ -55,12 +62,9 @@ public class GestureTypingTest {
         Map<Character, float[]> keys = layout();
         GestureTyping decoder = new GestureTyping(keys, W);
         // g-o-d path: "good" collapses to the same path, so the boost decides.
-        Map<String, Double> boosts = new HashMap<>();
-        boosts.put("god", 3.0);
-        assertEquals("god", decoder.decode(swipe(keys, "god", 7), dictionary, boosts, 2).get(0));
-        boosts.clear();
-        boosts.put("good", 3.0);
-        assertEquals("good", decoder.decode(swipe(keys, "god", 7), dictionary, boosts, 2).get(0));
+        Lexicon lexicon = lexicon(dictionary);
+        assertEquals("god", decoder.decode(swipe(keys, "god", 7), lexicon, "", (p, w) -> w.equals("god") ? 3 : 0, 2).get(0));
+        assertEquals("good", decoder.decode(swipe(keys, "god", 7), lexicon, "", (p, w) -> w.equals("good") ? 3 : 0, 2).get(0));
     }
 
     @Test public void tooShortPathGivesNothing() {
@@ -70,6 +74,6 @@ public class GestureTypingTest {
         List<float[]> path = new ArrayList<>();
         path.add(new float[] {10, 10});
         path.add(new float[] {12, 11});
-        assertTrue(decoder.decode(path, dictionary, null, 3).isEmpty());
+        assertTrue(decoder.decode(path, lexicon(dictionary), "", null, 3).isEmpty());
     }
 }

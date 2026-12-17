@@ -17,8 +17,9 @@ import java.util.Set;
  */
 final class GestureTyping {
     private static final int SAMPLES = 40;
-    private static final double SIGMA = 0.32;      // in key widths
-    private static final double FREQ_WEIGHT = 0.32;
+    private static final double SIGMA = 0.28;      // in key widths
+    private static final double FREQ_WEIGHT = 0.25;
+    private static final double CORNER_PENALTY = 1.6;
 
     private final Map<Character, float[]> centers;
     private final float keyWidth;
@@ -36,24 +37,25 @@ final class GestureTyping {
     }
 
     /**
-     * @param dictionary word -> corpus frequency
-     * @param boosts     word -> extra score (personal learning, previous-word context), may be null
+     * @param history  personal learning and previous-word context, may be null
      */
-    List<String> decode(List<float[]> path, Map<String, Integer> dictionary,
-                        Map<String, Double> boosts, int limit) {
+    List<String> decode(List<float[]> path, Lexicon lexicon, String previous,
+                        Autocorrect.History history, int limit) {
         List<String> out = new ArrayList<>();
-        if (path == null || path.size() < 2 || dictionary == null || dictionary.isEmpty()) return out;
+        if (path == null || path.size() < 2 || lexicon == null || lexicon.size() == 0) return out;
         float[][] user = resample(path, SAMPLES);
         double userLength = length(path);
         if (userLength < keyWidth * 0.6) return out;
 
+        List<float[]> corners = corners(path);
         Set<Character> starts = nearKeys(path.get(0), 1.15f);
         Set<Character> ends = nearKeys(path.get(path.size() - 1), 1.15f);
         List<Candidate> ranked = new ArrayList<>();
         Map<String, Boolean> seen = new HashMap<>();
-        for (Map.Entry<String, Integer> entry : dictionary.entrySet()) {
-            String original = entry.getKey();
-            String letters = lettersOnly(original);
+        for (int index = 0; index < lexicon.size(); index++) {
+            if (!lexicon.suggestable(index)) continue;
+            String original = lexicon.word(index);
+            String letters = lexicon.key(index);
             if (letters.length() < 2 || letters.length() > 24) continue;
             if (!starts.contains(letters.charAt(0))) continue;
             if (!ends.contains(letters.charAt(letters.length() - 1))) continue;
@@ -69,18 +71,45 @@ final class GestureTyping {
             for (int i = 0; i < SAMPLES; i++)
                 distance += Math.hypot(sampled[i][0] - user[i][0], sampled[i][1] - user[i][1]);
             distance /= SAMPLES * keyWidth;
-            double score = -(distance * distance) / (2 * SIGMA * SIGMA)
-                    + FREQ_WEIGHT * Math.log(1 + Math.max(0, entry.getValue()));
+            // Each sharp turn of the finger should sit on one of the word's keys.
+            int missed = 0;
+            for (float[] corner : corners) {
+                double nearest = Double.MAX_VALUE;
+                for (float[] k : ideal) nearest = Math.min(nearest, Math.hypot(k[0] - corner[0], k[1] - corner[1]));
+                if (nearest > keyWidth * 1.1) missed++;
+            }
+            double score = -(distance * distance) / (2 * SIGMA * SIGMA) - missed * CORNER_PENALTY
+                    + FREQ_WEIGHT * Math.log(1 + Math.max(0, lexicon.freq(index)));
             String key = original.toLowerCase(Locale.ROOT);
-            if (boosts != null && boosts.containsKey(key)) score += boosts.get(key);
+            if (history != null) score += history.boost(previous, key);
             if (seen.containsKey(key)) continue;
             seen.put(key, true);
-            ranked.add(new Candidate(original, score));
+            ranked.add(new Candidate(Autocorrect.display(original), score));
         }
         ranked.sort((a, b) -> Double.compare(b.score, a.score));
         for (Candidate c : ranked) {
             if (out.size() >= limit) break;
             out.add(c.word);
+        }
+        return out;
+    }
+
+    /** Points where the path turns sharply (over ~60 degrees), measured on a smoothed copy. */
+    private List<float[]> corners(List<float[]> path) {
+        List<float[]> out = new ArrayList<>();
+        float[][] p = resample(path, 48);
+        int step = 3;
+        float[] last = null;
+        for (int i = step; i < p.length - step; i++) {
+            double ax = p[i][0] - p[i - step][0], ay = p[i][1] - p[i - step][1];
+            double bx = p[i + step][0] - p[i][0], by = p[i + step][1] - p[i][1];
+            double la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+            if (la < keyWidth * 0.25 || lb < keyWidth * 0.25) continue;
+            double cos = (ax * bx + ay * by) / (la * lb);
+            if (cos < 0.5 && (last == null || Math.hypot(p[i][0] - last[0], p[i][1] - last[1]) > keyWidth * 0.8)) {
+                last = p[i];
+                out.add(p[i]);
+            }
         }
         return out;
     }

@@ -5,10 +5,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,14 +80,20 @@ final class WordSuggestions {
         for (String[] entry : more) TYPOS.put(entry[0], entry[1]);
     }
 
-    // Offline frequency-ranked dictionary. Loaded once from bundled app assets.
-    private static final Map<String,Integer> FREQUENCY = new HashMap<>();
+    // Offline frequency-ranked dictionary (about 38k words), loaded once from the app's assets.
+    private static final Lexicon LEXICON = new Lexicon();
+    private static final Map<String,Integer> BASE = new HashMap<>();
     private static final Set<String> PERSONAL = new HashSet<>();
     private static boolean loaded;
+    private static Autocorrect fallback;
     static {
         // Built-in words work even before the asset is loaded (and in unit tests).
-        for (String word : COMMON) FREQUENCY.put(word, 100);
+        for (String word : COMMON) BASE.put(word, 100);
+        for (String fixed : TYPOS.values())
+            if (fixed.indexOf(' ') < 0) BASE.put(fixed.toLowerCase(Locale.ROOT), 150);
+        LEXICON.build(BASE, PERSONAL);
     }
+
     static synchronized void initialize(Context context) {
         if (loaded) return;
         loaded = true;
@@ -99,137 +103,84 @@ final class WordSuggestions {
             while ((line = reader.readLine()) != null) {
                 int tab = line.indexOf('\t');
                 if (tab < 1) continue;
-                FREQUENCY.put(line.substring(0, tab), Integer.parseInt(line.substring(tab + 1)));
+                String word = line.substring(0, tab);
+                int freq = Integer.parseInt(line.substring(tab + 1));
+                BASE.put(word, Math.max(freq, BASE.containsKey(word) ? BASE.get(word) : 0));
             }
-        } catch (Exception ignored) { /* Basic typo map remains available. */ }
-        for (String word : COMMON) FREQUENCY.put(word, Math.max(100, FREQUENCY.containsKey(word) ? FREQUENCY.get(word) : 0));
+        } catch (Exception ignored) { /* Built-in words and the typo map remain available. */ }
         PERSONAL.addAll(context.getSharedPreferences("personal_dictionary", Context.MODE_PRIVATE)
                 .getStringSet("words", Collections.emptySet()));
+        LEXICON.build(BASE, PERSONAL);
+        fallback = null;
+    }
+
+    static Lexicon lexicon() { return LEXICON; }
+
+    /** Hand-written corrections that always apply (e.g. "alot" -> "a lot"), or null. */
+    static String knownTypo(String word) {
+        if (word == null) return null;
+        String fix = TYPOS.get(word.toLowerCase(Locale.ROOT));
+        return fix == null || fix.equalsIgnoreCase(word) ? null : fix;
     }
 
     static synchronized void learn(Context context, String word) {
         String lower = word.toLowerCase(Locale.ROOT);
         if (lower.length() < 2 || !lower.matches("[a-z']+")) return;
-        PERSONAL.add(lower);
+        if (!PERSONAL.add(lower)) return;
+        LEXICON.addPersonal(lower);
         context.getSharedPreferences("personal_dictionary", Context.MODE_PRIVATE).edit()
                 .putStringSet("words", new HashSet<>(PERSONAL)).apply();
     }
 
-    /** Dictionary plus personal words, for glide typing. Personal words get a modest frequency. */
-    static synchronized Map<String,Integer> dictionary() {
-        Map<String,Integer> all = new HashMap<>(FREQUENCY);
-        for (String word : PERSONAL) if (!all.containsKey(word)) all.put(word, 60);
-        // Glide should also offer the corrected forms of common contractions (dont -> don't).
-        for (String fixed : TYPOS.values())
-            if (fixed.indexOf(' ') < 0 && !all.containsKey(fixed)) all.put(fixed, 150);
-        return all;
-    }
-
     static synchronized boolean isKnown(String word) {
-        if (word == null) return false;
-        String lower = word.toLowerCase(Locale.ROOT);
-        return FREQUENCY.containsKey(lower) || PERSONAL.contains(lower);
+        return word != null && LEXICON.isKnown(word);
     }
 
     /** Removes a learned word (long-press a suggestion). Built-in dictionary words stay. */
     static synchronized void forget(Context context, String word) {
         String lower = word.toLowerCase(Locale.ROOT);
-        if (PERSONAL.remove(lower))
+        if (PERSONAL.remove(lower)) {
+            LEXICON.removePersonal(lower);
             context.getSharedPreferences("personal_dictionary", Context.MODE_PRIVATE).edit()
                     .putStringSet("words", new HashSet<>(PERSONAL)).apply();
+        }
     }
 
+    private static synchronized Autocorrect defaultAutocorrect() {
+        if (fallback == null) fallback = Autocorrect.withDefaultLayout(LEXICON);
+        return fallback;
+    }
+
+    /** Correction for a word typed on a standard layout (no touch data), or null. */
     static String correction(String word) {
-        if (word == null || word.length() < 2) return null;
-        String lower = word.toLowerCase(Locale.ROOT);
-        if (PERSONAL.contains(lower) || FREQUENCY.containsKey(lower)) return null;
-        String replacement = TYPOS.get(lower);
-        if (replacement == null && lower.length() >= 4) {
-            // Avoid risky changes: only correct a clear, frequent, close match.
-            String best = null;
-            double bestScore = -1, runnerUp = -1;
-            for (Map.Entry<String,Integer> entry : FREQUENCY.entrySet()) {
-                String candidate = entry.getKey();
-                if (Math.abs(candidate.length() - lower.length()) > 1) continue;
-                int distance = damerauDistanceAtMostTwo(lower, candidate);
-                if (distance > (lower.length() >= 6 ? 2 : 1)) continue;
-                // Favor typos caused by a finger landing on an adjacent QWERTY key.
-                double keyboardPenalty = keyboardPenalty(lower, candidate);
-                if (keyboardPenalty > 3.4) continue;
-                int freq = entry.getValue();
-                if (freq < 12) continue;
-                double score = Math.log(1 + freq) - (distance - 1) * 2.5 - keyboardPenalty * 1.1;
-                if (score > bestScore) { runnerUp = bestScore; bestScore = score; best = candidate; }
-                else if (score > runnerUp) runnerUp = score;
-            }
-            if (best != null && (bestScore - runnerUp > 1.1 || runnerUp < 0)) replacement = best;
+        if (word == null || word.isEmpty()) return null;
+        String typo = knownTypo(word);
+        String replacement = typo;
+        if (replacement == null) {
+            Autocorrect.Result result = defaultAutocorrect().decode(word, null, "", null);
+            if (result.correction != null) replacement = Autocorrect.display(result.correction.word);
         }
-        if (replacement == null || replacement.equalsIgnoreCase(word)) return null;
-        if (word.equals(word.toUpperCase(Locale.ROOT)) && word.length() > 1) return replacement.toUpperCase(Locale.ROOT);
-        return Character.isUpperCase(word.charAt(0))
-                ? Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1) : replacement;
+        if (replacement == null || replacement.equals(word)) return null;
+        return matchCase(replacement, word);
     }
 
-    private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    private static double keyboardPenalty(String typed, String intended) {
-        // Levenshtein alignment with a reduced cost for adjacent physical keys.
-        int n = typed.length(), m = intended.length();
-        double[][] d = new double[n + 1][m + 1];
-        for (int i=0; i<=n; i++) d[i][0] = i;
-        for (int j=0; j<=m; j++) d[0][j] = j;
-        for (int i=1; i<=n; i++) for (int j=1; j<=m; j++) {
-            double substitute = typed.charAt(i-1)==intended.charAt(j-1) ? 0 :
-                    (neighbors(typed.charAt(i-1), intended.charAt(j-1)) ? 0.38 : 1.0);
-            d[i][j] = Math.min(Math.min(d[i-1][j]+1, d[i][j-1]+1), d[i-1][j-1]+substitute);
-            if (i>1 && j>1 && typed.charAt(i-1)==intended.charAt(j-2)
-                    && typed.charAt(i-2)==intended.charAt(j-1))
-                d[i][j] = Math.min(d[i][j], d[i-2][j-2]+0.65);
-        }
-        return d[n][m];
-    }
-    private static boolean neighbors(char a, char b) {
-        for (int row=0; row<ROWS.length; row++) {
-            int x=ROWS[row].indexOf(a);
-            if (x<0) continue;
-            for (int other=Math.max(0,row-1); other<=Math.min(ROWS.length-1,row+1); other++) {
-                int y=ROWS[other].indexOf(b);
-                if (y>=0 && Math.abs((x + (row==1?0.5:row==2?1.5:0)) -
-                        (y + (other==1?0.5:other==2?1.5:0))) <= 1.25) return true;
-            }
-        }
-        return false;
+    static String matchCase(String replacement, String typed) {
+        if (typed.length() > 1 && typed.equals(typed.toUpperCase(Locale.ROOT)) && !typed.equals(typed.toLowerCase(Locale.ROOT)))
+            return replacement.toUpperCase(Locale.ROOT);
+        if (!typed.isEmpty() && Character.isUpperCase(typed.charAt(0)) && !replacement.isEmpty())
+            return Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1);
+        return replacement;
     }
 
-    private static int damerauDistanceAtMostTwo(String a, String b) {
-        int n = a.length(), m = b.length();
-        if (Math.abs(n - m) > 1) return 3;
-        int[][] d = new int[n + 1][m + 1];
-        for (int i = 0; i <= n; i++) d[i][0] = i;
-        for (int j = 0; j <= m; j++) d[0][j] = j;
-        for (int i = 1; i <= n; i++) for (int j = 1; j <= m; j++) {
-            int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-            d[i][j] = Math.min(Math.min(d[i-1][j] + 1, d[i][j-1] + 1), d[i-1][j-1] + cost);
-            if (i > 1 && j > 1 && a.charAt(i-1) == b.charAt(j-2)
-                    && a.charAt(i-2) == b.charAt(j-1))
-                d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1);
-        }
-        return d[n][m];
-    }
-
+    /** Up to three suggestions for a partly typed word (no touch data). */
     static List<String> suggestions(String prefix) {
         List<String> found = new ArrayList<>();
-        if (prefix == null || prefix.length() < 2) return found;
-        String p = prefix.toLowerCase(Locale.ROOT);
-        String fix = correction(prefix);
-        if (fix != null) found.add(fix);
-        List<Map.Entry<String,Integer>> matches = new ArrayList<>();
-        for (Map.Entry<String,Integer> entry : FREQUENCY.entrySet()) {
-            if (entry.getKey().startsWith(p) && !entry.getKey().equals(p)) matches.add(entry);
-        }
-        matches.sort((a,b) -> Integer.compare(b.getValue(), a.getValue()));
-        for (Map.Entry<String,Integer> entry : matches) {
+        if (prefix == null || prefix.isEmpty()) return found;
+        Autocorrect.Result result = defaultAutocorrect().decode(prefix, null, "", null);
+        for (Autocorrect.Candidate c : result.candidates) {
             if (found.size() == 3) break;
-            if (!found.contains(entry.getKey())) found.add(entry.getKey());
+            String word = matchCase(Autocorrect.display(c.word), prefix);
+            if (!word.equalsIgnoreCase(prefix) && !found.contains(word)) found.add(word);
         }
         return found;
     }

@@ -123,7 +123,18 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private int altLeft;
     private int altCell;
     private LinearLayout altRow;
-    private Map<String, Integer> glideDictionary;
+    private final List<KeyView> allKeys = new ArrayList<>();
+    private final TouchModel touchModel = new TouchModel();
+    private int calibratedWords;
+    /** Where each letter of the word being typed was touched (surface coordinates). */
+    private final List<float[]> wordTaps = new ArrayList<>();
+    private final StringBuilder wordTapLetters = new StringBuilder();
+    private KeyView lastTouchKey;
+    private float lastTouchX, lastTouchY;
+    private Autocorrect engine;
+    private String decodedWord;
+    private int decodedTaps = -1;
+    private Autocorrect.Result decoded;
     private String glideWord = "";
     private List<String> glideAlternatives = new ArrayList<>();
     /** After a glide, the next tapped letter starts a new word with a space, as in Gboard. */
@@ -131,6 +142,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     /** The space before the cursor was inserted by the keyboard (suggestion pick), not typed. */
     private boolean autoSpace;
     private long lastSpaceTime;
+    private boolean shiftHeld;
+    private boolean typedWhileShiftHeld;
     private long lastKeyTime;
 
     private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + .5f); }
@@ -139,6 +152,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     static final class KeyView extends TextView {
         String id = "";
         String hint;
+        /** Touch logic for this key; called by KeyboardSurface (or directly in the emoji panel). */
+        View.OnTouchListener handler;
+        boolean isLetter() { return id.length() == 1 && id.charAt(0) >= 'a' && id.charAt(0) <= 'z'; }
+        boolean isCharacter() { return id.length() == 1 && !FUNCTION_KEYS.contains(id); }
         private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         KeyView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
@@ -158,6 +175,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         appearance = getSharedPreferences(APPEARANCE, MODE_PRIVATE);
         loadAppearance();
         WordSuggestions.initialize(this);
+        touchModel.load(this);
         enToJa = TranslationModels.create(true);
         jaToEn = TranslationModels.create(false);
     }
@@ -177,9 +195,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         autoCap = appearance.getBoolean("autocap", true);
         doubleSpacePeriod = appearance.getBoolean("doublespace", true);
         gestures = appearance.getBoolean("gestures", true);
-        keyHeight = appearance.getInt("height", 48);
-        gap = appearance.getInt("spacing", 1);
-        radius = appearance.getInt("radius", 6);
+        // Defaults follow Gboard's phone proportions: ~54dp rows, ~6dp between keys.
+        keyHeight = appearance.getInt("height", 54);
+        gap = appearance.getInt("spacing", 3);
+        radius = appearance.getInt("radius", 7);
         fontSize = appearance.getInt("font", 22);
         boolean modern = appearance.getBoolean("modern", false);
         lightKeys = appearance.getBoolean("light", false);
@@ -206,6 +225,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         symbolsPage2 = false;
         emoji = false;
         clearGlide();
+        clearTaps();
         phantomSpace = false;
         autoSpace = false;
         lastSpaceTime = 0;
@@ -229,6 +249,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        touchModel.load(this);
+        engine = null;
         if (root != null) {
             loadAppearance();
             applyAppearance();
@@ -241,6 +263,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        touchModel.save(this);
         dismissKeyPopup();
         dismissAlternates();
         super.onFinishInputView(finishingInput);
@@ -253,6 +276,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (SystemClock.uptimeMillis() - lastKeyTime < 400) return;
         if (!romaji.isEmpty()) return;
         clearGlide();
+        clearTaps();
         phantomSpace = false;
         autoSpace = false;
         lastAutoOriginal = "";
@@ -270,7 +294,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         // One compact strip: translation preview OR word suggestions, never stacked.
         suggestionsContainer = horizontal();
         suggestionsContainer.setPadding(dp(3), dp(2), dp(3), dp(2));
-        root.addView(suggestionsContainer, new LinearLayout.LayoutParams(-1, dp(42)));
+        root.addView(suggestionsContainer, new LinearLayout.LayoutParams(-1, dp(46)));
 
         directionView = toolbarButton("EN → 日本語", 0xffd9e7ff);
         translateView = new TextView(this);
@@ -359,12 +383,15 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
+    /** Space above and below each key's visible shape (Gboard leaves more between rows than keys). */
+    private float verticalGap() { return gap * 1.5f + 0.5f; }
+
     private Drawable keyBackground(int color) {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_pressed},
-                new InsetDrawable(round(pressedColor(color), radius), dp(gap), dp(1), dp(gap), dp(1)));
+                new InsetDrawable(round(pressedColor(color), radius), dp(gap), dp(verticalGap()), dp(gap), dp(verticalGap())));
         states.addState(new int[] {},
-                new InsetDrawable(round(color, radius), dp(gap), dp(1), dp(gap), dp(1)));
+                new InsetDrawable(round(color, radius), dp(gap), dp(verticalGap()), dp(gap), dp(verticalGap())));
         return states;
     }
 
@@ -383,11 +410,14 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         dismissAlternates();
         keysContainer.removeAllViews();
         letterKeys.clear();
+        allKeys.clear();
+        engine = null;
+        decoded = null;
         shiftKey = null;
         if (directionView != null) directionView.setText(japaneseInput ? "日本語 → EN" : "EN → 日本語");
         if (emoji && !numberField) { buildEmojiPanel(); return; }
         if (numberRow && !numberField && !symbols) {
-            keyRow(new String[] {"1","2","3","4","5","6","7","8","9","0"}, null);
+            keyRow(new String[] {"1","2","3","4","5","6","7","8","9","0"}, null, 0, 0.8f);
         }
         if (numberField) {
             keyRow(new String[] {"1", "2", "3"}, new float[] {1,1,1});
@@ -401,26 +431,26 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             keyRow(new String[] {"~","`","|","•","√","π","÷","×","¶","∆"}, null);
             keyRow(new String[] {"£","¢","€","¥","^","°","=","{","}","\\"}, null);
             keyRow(new String[] {"?123","%","©","✓","[","]","<",">","⌫"},
-                    new float[] {1.45f,1,1,1,1,1,1,1,1.45f});
+                    new float[] {1.5f,1,1,1,1,1,1,1,1.5f});
             keyRow(new String[] {"ABC", "🌐", ",", "space", ".", "↵"},
-                    new float[] {1.3f, 1.3f, 0.8f, 4.1f, 0.8f, 1.2f});
+                    new float[] {1.5f, 1, 1, 4, 1, 1.5f});
             return;
         }
         if (symbols) {
             keyRow(new String[] {"1","2","3","4","5","6","7","8","9","0"}, null);
             keyRow(new String[] {"@","#","$","_","&","-","+","(",")","/"}, null);
             keyRow(new String[] {"=\\<","*","\"","'",":",";","!","?","⌫"},
-                    new float[] {1.45f,1,1,1,1,1,1,1,1.45f});
+                    new float[] {1.5f,1,1,1,1,1,1,1,1.5f});
             keyRow(new String[] {"ABC", "🌐", ",", "space", ".", "↵"},
-                    new float[] {1.3f, 1.3f, 0.8f, 4.1f, 0.8f, 1.2f});
+                    new float[] {1.5f, 1, 1, 4, 1, 1.5f});
             return;
         }
         keyRow(new String[] {"q","w","e","r","t","y","u","i","o","p"}, null);
         keyRow(new String[] {"a","s","d","f","g","h","j","k","l"}, null);
         keyRow(new String[] {"⇧","z","x","c","v","b","n","m","⌫"},
-                new float[] {1.45f,1,1,1,1,1,1,1,1.45f});
+                new float[] {1.5f,1,1,1,1,1,1,1,1.5f});
         keyRow(new String[] {"?123", ",", "☺", "space", ".", "↵"},
-                new float[] {1.4f,.75f,.9f,4.4f,.75f,1.3f});
+                new float[] {1.5f,1,1,4,1,1.5f});
         refreshShiftState();
     }
 
@@ -435,12 +465,18 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private boolean upperCase() { return (shift || capsLock) && !japaneseInput; }
 
     private void keyRow(String[] keys, float[] widths) {
+        // Gboard indents the middle letter row by half a key on each side.
+        boolean homeRow = !symbols && !numberField && keys.length == 9 && keys[0].equals("a");
+        keyRow(keys, widths, homeRow ? 0.5f : 0, 1f);
+    }
+
+    /** @param indent blank space at each end, in key widths (touches there go to the nearest key). */
+    private void keyRow(String[] keys, float[] widths, float indent, float heightScale) {
         LinearLayout row = horizontal();
         row.setPadding(0, 0, 0, 0);
-        if (!symbols && !numberField && keys.length == 9 && keys[0].equals("a"))
-            row.setPadding(dp(15), 0, dp(15), 0);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(keyHeight));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, (int) (dp(keyHeight) * heightScale));
         keysContainer.addView(row, rowParams);
+        if (indent > 0) row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, indent));
         int textColor = lightKeys ? 0xff20232a : TEXT;
         for (int i = 0; i < keys.length; i++) {
             final String id = keys[i];
@@ -475,21 +511,16 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             }
             if (id.equals("⇧")) shiftKey = key;
 
-            if (id.equals("⌫")) key.setOnTouchListener(backspaceTouch());
-            else if (id.equals("space")) key.setOnTouchListener(spaceTouch());
-            else if (isCharacterKey(id)) key.setOnTouchListener(characterTouch(key));
+            if (id.equals("⌫")) key.handler = backspaceTouch();
+            else if (id.equals("space")) key.handler = spaceTouch();
+            else if (isCharacterKey(id)) key.handler = characterTouch(key);
             else {
-                key.setOnClickListener(v -> press(id));
-                key.setOnTouchListener((v, e) -> {
-                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) feedback();
-                    return false;
-                });
-                if (id.equals("☺") || id.equals("🌐")) {
-                    // Long-press: Android's keyboard picker (other languages, voice keyboards…).
-                    key.setOnLongClickListener(v -> { showInputMethodPicker(); return true; });
-                }
+                key.handler = functionTouch(id);
             }
+            key.setOnTouchListener(key.handler);
+            allKeys.add(key);
         }
+        if (indent > 0) row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, indent));
     }
 
     private String enterLabel() {
@@ -550,7 +581,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void updateAutoShift() {
-        if (capsLock) return;
+        if (capsLock || shiftHeld) return;
         boolean want = false;
         if (autoCap && !japaneseInput && !symbols && !emoji && !numberField && !privateField) {
             InputConnection ic = getCurrentInputConnection();
@@ -616,6 +647,55 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         };
     }
 
+    /** Shift, ?123, ABC, emoji, globe, enter: act on release; ☺ and 🌐 long-press open the keyboard picker. */
+    private View.OnTouchListener functionTouch(String id) {
+        boolean picker = id.equals("☺") || id.equals("🌐");
+        boolean isShift = id.equals("⇧");
+        return new View.OnTouchListener() {
+            private boolean longFired;
+            private final Runnable longPress = () -> { longFired = true; feedback(); showInputMethodPicker(); };
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        v.setPressed(true);
+                        longFired = false;
+                        feedback();
+                        if (picker) handler.postDelayed(longPress, 450);
+                        if (isShift) {
+                            // Shift acts on touch-down, so it can be held while tapping letters.
+                            press(id);
+                            shiftHeld = true;
+                            typedWhileShiftHeld = false;
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        handler.removeCallbacks(longPress);
+                        if (isShift) releaseShift();
+                        else if (!longFired) press(id);
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        handler.removeCallbacks(longPress);
+                        if (isShift) releaseShift();
+                        return true;
+                }
+                return true;
+            }
+        };
+    }
+
+    /** Letting go of a held shift after typing with it ends the capitals (shift chording). */
+    private void releaseShift() {
+        shiftHeld = false;
+        if (typedWhileShiftHeld && !capsLock) {
+            shift = false;
+            refreshShiftState();
+            updateAutoShift();
+        }
+        typedWhileShiftHeld = false;
+    }
+
     /** Hold to repeat (speeding up to whole words); slide left to select words, release to delete them. */
     private View.OnTouchListener backspaceTouch() {
         return new View.OnTouchListener() {
@@ -679,6 +759,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                                 ic.beginBatchEdit();
                                 if (selectionShown) ic.setSelection(origin, origin);
                                 if (deleteLength > 0) ic.deleteSurroundingText(deleteLength, 0);
+                                clearTaps();
                                 ic.endBatchEdit();
                             }
                             clearGlide();
@@ -755,6 +836,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void moveCursor(int steps) {
+        clearTaps();
         lastKeyTime = SystemClock.uptimeMillis();
         clearGlide();
         phantomSpace = false;
@@ -786,6 +868,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         int length = TypingText.wordsBackLength(before.toString(), 1);
         if (length > 0) ic.deleteSurroundingText(length, 0);
         clearGlide();
+        clearTaps();
     }
 
     // ----- Popups ----------------------------------------------------------------------------
@@ -910,6 +993,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void typeEmoji(String value) {
+        clearTaps();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         lastKeyTime = SystemClock.uptimeMillis();
@@ -939,10 +1023,62 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     // ----- Glide typing ----------------------------------------------------------------------
 
-    @Override public boolean glideStartAllowed(float x, float y) {
+    @Override public boolean glideStartAllowed(KeyView key) {
         if (!glideTyping || japaneseInput || symbols || emoji || numberField || privateField) return false;
-        if (altPopup != null) return false;
-        return letterKeyAt(x, y) != null;
+        return altPopup == null && key.isLetter();
+    }
+
+    @Override public boolean centralTouch() { return !emoji; }
+
+    @Override public boolean isHolding(KeyView key) { return altPopup != null; }
+
+    @Override public void onKeyTouchPoint(KeyView key, float x, float y) {
+        lastTouchKey = key;
+        lastTouchX = x;
+        lastTouchY = y;
+    }
+
+    /** Centre of a key in surface coordinates, shifted by where this user habitually touches it. */
+    private float[] keyCenter(KeyView key, boolean calibrated) {
+        View row = (View) key.getParent();
+        float cx = row.getLeft() + key.getLeft() + key.getWidth() / 2f;
+        float cy = row.getTop() + key.getTop() + key.getHeight() / 2f;
+        if (calibrated && key.isLetter()) {
+            cx += touchModel.offsetX(key.id.charAt(0)) * key.getWidth();
+            cy += touchModel.offsetY(key.id.charAt(0)) * key.getHeight();
+        }
+        return new float[] {cx, cy};
+    }
+
+    /**
+     * Touch zones: the key whose (personally calibrated) centre is closest, measured in key
+     * sizes, so gaps, indents and edges all belong to a key. When a touch lands right on the line
+     * between two letters, the one that continues a real word wins, like Gboard.
+     */
+    @Override public KeyView keyAt(float x, float y) {
+        KeyView best = null, second = null;
+        double bestScore = Double.MAX_VALUE, secondScore = Double.MAX_VALUE;
+        for (KeyView key : allKeys) {
+            if (key.getParent() == null || key.getWidth() == 0) continue;
+            float[] c = keyCenter(key, true);
+            double score = Math.max(Math.abs(x - c[0]) / (key.getWidth() / 2f), Math.abs(y - c[1]) / (key.getHeight() / 2f));
+            if (score < bestScore) { second = best; secondScore = bestScore; best = key; bestScore = score; }
+            else if (score < secondScore) { second = key; secondScore = score; }
+        }
+        if (best != null && second != null && best.isLetter() && second.isLetter() && !japaneseInput
+                && bestScore > 0.6 && secondScore - bestScore < 0.25 && autoCorrect && !privateField) {
+            String prefix = phantomSpace ? "" : Lexicon.keyOf(currentEnglishWord());
+            if (!prefix.isEmpty()) {
+                Lexicon lexicon = WordSuggestions.lexicon();
+                if (!lexicon.hasPrefix(prefix + best.id) && lexicon.hasPrefix(prefix + second.id)) return second;
+            }
+        }
+        return best;
+    }
+
+    private KeyView letterKeyAt(float x, float y) {
+        KeyView key = keyAt(x, y);
+        return key != null && key.isLetter() ? key : null;
     }
 
     @Override public boolean glideStillAllowed() { return altPopup == null; }
@@ -952,14 +1088,23 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         return Math.max(dp(16), width * 0.7f);
     }
 
-    private KeyView letterKeyAt(float x, float y) {
-        for (KeyView key : letterKeys) {
-            View row = (View) key.getParent();
-            if (row == null) continue;
-            float left = row.getLeft() + key.getLeft(), top = row.getTop() + key.getTop();
-            if (x >= left && x < left + key.getWidth() && y >= top && y < top + key.getHeight()) return key;
-        }
-        return null;
+
+    private float averageKeyHeight() {
+        if (letterKeys.isEmpty()) return dp(keyHeight);
+        float total = 0;
+        for (KeyView key : letterKeys) total += key.getHeight();
+        return Math.max(1f, total / letterKeys.size());
+    }
+
+    /** Autocorrect working on this keyboard's real geometry and the user's calibration. */
+    private Autocorrect engine() {
+        if (engine != null) return engine;
+        boolean laidOut = !letterKeys.isEmpty() && letterKeys.get(0).getWidth() > 0;
+        if (!laidOut) return Autocorrect.withDefaultLayout(WordSuggestions.lexicon());
+        Map<Character, float[]> centers = new HashMap<>();
+        for (KeyView key : letterKeys) centers.put(key.id.charAt(0), keyCenter(key, true));
+        engine = new Autocorrect(WordSuggestions.lexicon(), centers, averageKeyWidth(), averageKeyHeight());
+        return engine;
     }
 
     private float averageKeyWidth() {
@@ -974,16 +1119,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (ic == null || letterKeys.isEmpty()) return;
         lastKeyTime = SystemClock.uptimeMillis();
         Map<Character, float[]> centers = new HashMap<>();
-        for (KeyView key : letterKeys) {
-            View row = (View) key.getParent();
-            centers.put(key.id.charAt(0), new float[] {
-                    row.getLeft() + key.getLeft() + key.getWidth() / 2f,
-                    row.getTop() + key.getTop() + key.getHeight() / 2f});
-        }
-        if (glideDictionary == null) glideDictionary = WordSuggestions.dictionary();
+        for (KeyView key : letterKeys) centers.put(key.id.charAt(0), keyCenter(key, true));
+        clearTaps();
         GestureTyping decoder = new GestureTyping(centers, averageKeyWidth());
-        List<String> words = decoder.decode(path, glideDictionary,
-                AdaptiveLearning.glideBoosts(this, previousCompletedWord), 4);
+        List<String> words = decoder.decode(path, WordSuggestions.lexicon(), previousCompletedWord,
+                AdaptiveLearning.history(this), 4);
         if (words.isEmpty()) {
             // Probably a sloppy tap that slid a little: type the key it started on.
             KeyView start = path.isEmpty() ? null : letterKeyAt(path.get(0)[0], path.get(0)[1]);
@@ -1026,6 +1166,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void replaceGlideWord(String replacement) {
+        clearTaps();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || glideWord.isEmpty()) return;
         lastKeyTime = SystemClock.uptimeMillis();
@@ -1121,6 +1262,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     lastAutoOriginal = "";
                     lastAutoCorrected = "";
                     String typed = currentEnglishWord();
+                    List<float[]> taps = tapsFor(typed);
                     autoCorrectLastWord();
                     CharSequence trailing = ic.getTextBeforeCursor(1, 0);
                     // Don't double up after a space the keyboard inserted itself (suggestion pick).
@@ -1129,11 +1271,16 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     lastSpaceTime = now;
                     if (!typed.isEmpty()) {
                         String corrected = lastAutoCorrected.isEmpty() ? typed : lastAutoCorrected;
+                        boolean kept = lastAutoCorrected.isEmpty();
+                        // A new word (a name, slang) joins the dictionary the second time it's typed,
+                        // so one-off typos don't get learned.
+                        if (kept && !WordSuggestions.isKnown(typed) && AdaptiveLearning.count(this, typed) >= 1)
+                            learnWord(typed);
+                        if (kept && taps != null && WordSuggestions.isKnown(typed)) calibrate(typed, taps);
                         AdaptiveLearning.observe(this, previousCompletedWord, corrected);
-                        // Do not permanently learn a likely misspelling as a valid dictionary word.
-                        if (WordSuggestions.correction(typed) == null) learnWord(typed);
                         previousCompletedWord = corrected;
                     }
+                    clearTaps();
                 }
                 break;
             case "↵":
@@ -1148,6 +1295,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     if (!ic.performEditorAction(action)) ic.commitText("\n", 1);
                 } else ic.commitText("\n", 1);
                 previousCompletedWord = "";
+                clearTaps();
                 break;
             default:
                 autoSpace = false;
@@ -1165,13 +1313,17 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     boolean letter = str.length() == 1 && Character.isLetter(str.charAt(0));
                     if (upperCase() && letter) {
                         str = str.toUpperCase(Locale.ROOT);
-                        if (!capsLock) { shift = false; refreshShiftState(); }
+                        if (shiftHeld) typedWhileShiftHeld = true;
+                        else if (!capsLock) { shift = false; refreshShiftState(); }
                     }
                     boolean englishText = !japaneseInput && !numberField && !privateField;
                     if (englishText && wasPhantom && (letter || Character.isDigit(str.charAt(0)))) {
                         // Tapping after a glided word starts a new word.
                         ic.commitText(" ", 1);
+                        clearTaps();
                     }
+                    if (englishText && isLetterId(id)) recordTap(id);
+                    else if (!id.equals("'")) clearTaps();
                     if (englishText && wasAutoSpace && str.length() == 1 && SMART_PUNCTUATION.indexOf(str.charAt(0)) >= 0) {
                         CharSequence trailing = ic.getTextBeforeCursor(1, 0);
                         if (trailing != null && trailing.toString().equals(" ")) {
@@ -1192,12 +1344,76 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         updateAutoShift();
     }
 
+    private void clearTaps() {
+        wordTaps.clear();
+        wordTapLetters.setLength(0);
+        decoded = null;
+        lastTouchKey = null;
+    }
+
+    /** Remember where this letter was touched, for the spatial autocorrect model. */
+    private void recordTap(String letter) {
+        float[] point = null;
+        if (lastTouchKey != null && lastTouchKey.id.equals(letter)) point = new float[] {lastTouchX, lastTouchY};
+        else for (KeyView key : letterKeys) if (key.id.equals(letter) && key.getWidth() > 0) point = keyCenter(key, false);
+        lastTouchKey = null;
+        decoded = null;
+        if (point == null) { clearTaps(); return; }
+        wordTaps.add(point);
+        wordTapLetters.append(letter);
+    }
+
+    /** Touch points for this word, or null when they no longer match the text (cursor moved, edits). */
+    private List<float[]> tapsFor(String word) {
+        String key = Lexicon.keyOf(word);
+        if (!key.isEmpty() && key.contentEquals(wordTapLetters)) return new ArrayList<>(wordTaps);
+        return null;
+    }
+
+    /** After deleting, keep the touch points of the letters still there. */
+    private void syncTapsAfterDelete() {
+        String key = Lexicon.keyOf(currentEnglishWord());
+        if (wordTapLetters.length() > key.length() && wordTapLetters.toString().startsWith(key)) {
+            wordTapLetters.setLength(key.length());
+            while (wordTaps.size() > key.length()) wordTaps.remove(wordTaps.size() - 1);
+            decoded = null;
+        } else if (!key.contentEquals(wordTapLetters)) clearTaps();
+    }
+
+    private Autocorrect.Result decodeCurrent(String word) {
+        List<float[]> taps = tapsFor(word);
+        int count = taps == null ? -1 : taps.size();
+        if (decoded != null && word.equals(decodedWord) && count == decodedTaps) return decoded;
+        decoded = engine().decode(word, taps, previousCompletedWord, AdaptiveLearning.history(this));
+        decodedWord = word;
+        decodedTaps = count;
+        return decoded;
+    }
+
+    /** Learn where this user's finger lands on each key, from a word typed correctly. */
+    private void calibrate(String word, List<float[]> taps) {
+        String key = Lexicon.keyOf(word);
+        for (int i = 0; i < key.length() && i < taps.size(); i++) {
+            for (KeyView k : letterKeys) {
+                if (k.id.charAt(0) != key.charAt(i) || k.getWidth() == 0) continue;
+                float[] center = keyCenter(k, false);
+                touchModel.learn(key.charAt(i), (taps.get(i)[0] - center[0]) / k.getWidth(),
+                        (taps.get(i)[1] - center[1]) / k.getHeight());
+            }
+        }
+        if (++calibratedWords % 10 == 0) {
+            touchModel.save(this);
+            engine = null; // pick up the new touch centres
+        }
+    }
+
     private void learnWord(String word) {
         WordSuggestions.learn(this, word);
-        glideDictionary = null; // rebuilt with the new word on the next glide
+        decoded = null;
     }
 
     private void changeLanguage() {
+        clearTaps();
         finishRomaji();
         japaneseInput = !japaneseInput;
         shift = false;
@@ -1248,7 +1464,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 ic.commitText(lastAutoOriginal, 1);
                 ic.endBatchEdit();
                 AdaptiveLearning.reject(this, lastAutoOriginal, lastAutoCorrected);
-                glideDictionary = null;
+                decoded = null;
                 lastAutoOriginal = "";
                 lastAutoCorrected = "";
                 return;
@@ -1272,6 +1488,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         } else {
             if (!ic.deleteSurroundingTextInCodePoints(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
         }
+        syncTapsAfterDelete();
     }
 
     private String currentEnglishWord() {
@@ -1288,10 +1505,38 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     /** The correction space would apply, or null. */
     private String pendingCorrection(String typed) {
-        if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty()) return null;
-        String corrected = WordSuggestions.correction(typed);
-        if (corrected == null || AdaptiveLearning.rejected(this, typed, corrected)) return null;
-        return corrected;
+        if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty() || !correctableField()) return null;
+        if (typed.equals("i")) return "I";
+        if (afterHandleOrNumber(typed)) return null;
+        String fix = WordSuggestions.knownTypo(typed);
+        if (fix == null) {
+            Autocorrect.Result result = decodeCurrent(typed);
+            if (result.correction != null) fix = Autocorrect.display(result.correction.word);
+        }
+        if (fix == null || fix.equals(typed)) return null;
+        if (AdaptiveLearning.rejected(this, typed, fix)) return null;
+        return WordSuggestions.matchCase(fix, typed);
+    }
+
+    /** No autocorrect in email, web address or search-filter fields. */
+    private boolean correctableField() {
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info == null) return true;
+        int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
+        return variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                && variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                && variation != InputType.TYPE_TEXT_VARIATION_URI
+                && variation != InputType.TYPE_TEXT_VARIATION_FILTER;
+    }
+
+    /** "@name", "#tag", "file_name", "abc123" and paths are left alone. */
+    private boolean afterHandleOrNumber(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return false;
+        CharSequence before = ic.getTextBeforeCursor(word.length() + 1, 0);
+        if (before == null || before.length() <= word.length()) return false;
+        char c = before.charAt(0);
+        return Character.isDigit(c) || "@#/_\\:.".indexOf(c) >= 0;
     }
 
     private void autoCorrectLastWord() {
@@ -1348,10 +1593,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (english && !prefix.isEmpty()) {
             String correction = pendingCorrection(prefix);
             List<String> options = new ArrayList<>();
-            for (String s : AdaptiveLearning.predict(this, previousCompletedWord, prefix, 3))
-                addCandidate(options, matchCase(s, prefix, false), prefix, correction);
-            for (String s : WordSuggestions.suggestions(prefix))
-                addCandidate(options, matchCase(s, prefix, false), prefix, correction);
+            // Same ranking as autocorrect: touch points, word frequency, your history.
+            for (Autocorrect.Candidate c : decodeCurrent(prefix).candidates) {
+                if (options.size() >= 4) break;
+                addCandidate(options, WordSuggestions.matchCase(Autocorrect.display(c.word), prefix), prefix, correction);
+            }
             boolean known = WordSuggestions.isKnown(prefix) || prefix.length() == 1;
             String literal = known ? prefix : "“" + prefix + "”";
             String middle = correction != null ? correction : (options.isEmpty() ? null : options.remove(0));
@@ -1440,7 +1686,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (forgettable != null) view.setOnLongClickListener(v -> {
             WordSuggestions.forget(this, forgettable);
             AdaptiveLearning.forget(this, forgettable);
-            glideDictionary = null;
+            decoded = null;
             Toast.makeText(this, "Removed “" + forgettable + "” from suggestions", Toast.LENGTH_SHORT).show();
             renderSuggestions();
             return true;
@@ -1461,6 +1707,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     /** Keep exactly what was typed (tapping the left slot), and stop correcting it. */
     private void applyLiteral(String typed) {
+        clearTaps();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || typed.isEmpty()) return;
         lastKeyTime = SystemClock.uptimeMillis();
@@ -1477,6 +1724,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void applySuggestion(String candidate) {
+        clearTaps();
         String old = currentEnglishWord();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
@@ -1568,6 +1816,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void onTranslationTap() {
+        clearTaps();
         if (!modelsReady()) { openSetup(); return; }
         if (privateField || numberField || latestTranslation.isEmpty() || latestSourceRaw.isEmpty()) return;
         InputConnection ic = getCurrentInputConnection();
