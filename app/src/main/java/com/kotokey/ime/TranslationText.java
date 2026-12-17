@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Chooses what to translate (the whole message before the cursor). Normal messages are
- * translated whole for context; very long ones are split only between sentences.
+ * Chooses what to translate: the whole message before the cursor, sent to the translator in
+ * one piece so the context is never broken up.
  */
 final class TranslationText {
     private TranslationText() {}
@@ -13,10 +13,10 @@ final class TranslationText {
     /** How much text before the cursor is translated. */
     static final int MAX_CHARS = 1500;
     /**
-     * Up to this many characters are translated in one request, so the translator sees the
-     * whole context. Longer messages are cut only between sentences, into groups this size.
+     * Every message is translated in one request, so the translator always sees the whole
+     * context and there are no boundaries in the result (the same limit as the message size).
      */
-    static final int CHUNK = 300;
+    static final int CHUNK = MAX_CHARS;
 
     /**
      * The whole message before the cursor. When the field holds more than {@link #MAX_CHARS},

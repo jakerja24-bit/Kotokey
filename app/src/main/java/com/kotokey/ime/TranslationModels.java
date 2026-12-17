@@ -19,9 +19,8 @@ final class TranslationModels {
     private TranslationModels() {}
 
     /**
-     * Translate a message of any length. Up to {@link TranslationText#CHUNK} characters go in one
-     * request for full context; longer text goes in groups of whole sentences (the on-device model
-     * drops words from very long input), joined back with the original line breaks.
+     * Translate a whole message in one request ({@link TranslationText#CHUNK} covers every message
+     * the keyboard translates, so nothing is split and the context stays intact).
      * {@code done} gets the full translation, or null if any piece failed.
      */
     static void translateLong(Translator translator, String text, boolean toJapanese, java.util.function.Consumer<String> done) {

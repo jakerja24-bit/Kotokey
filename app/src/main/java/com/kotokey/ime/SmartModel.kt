@@ -83,12 +83,16 @@ object SmartModel {
         if (Build.VERSION.SDK_INT < 31) { callback.onError("Smart mode isn't available on this phone"); return }
         scope.launch {
             try {
+                var skipped = false
                 val text = lock.withLock {
-                    client().generateContent(prompt).candidates.firstOrNull()?.text
+                    // Requests queue while the model is busy; drop ones made stale by more typing.
+                    if (!callback.wanted()) { skipped = true; null }
+                    else client().generateContent(prompt).candidates.firstOrNull()?.text
                 }
+                if (skipped) return@launch
                 if (text.isNullOrBlank()) callback.onError("No answer") else callback.onResult(text.trim())
             } catch (t: Throwable) {
-                callback.onError(t.message ?: "Smart mode failed")
+                callback.onError((t.javaClass.simpleName + ": " + (t.message ?: "")).trim())
             }
         }
     }

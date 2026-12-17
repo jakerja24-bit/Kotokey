@@ -160,6 +160,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     /** The translation bar shows Smart mode's (on-device AI) version. */
     private boolean smartTranslation;
     private Runnable pendingSmart;
+    /** Smart mode for the current translation: "" idle, "…" waiting, otherwise why it failed. */
+    private String smartState = "";
 
     // Gboard-style typing state.
     private final List<KeyView> letterKeys = new ArrayList<>();
@@ -2037,7 +2039,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String translationLabel() {
         if (smartTranslation) return "✨ AI · ";
         if (japaneseInput) return "⇄ ";
-        return Smart.ready(this) ? "⇄ Basic (✨ AI coming…) · " : "⇄ Basic · ";
+        if (smartState.equals("…")) return "⇄ Basic (✨ AI thinking…) · ";
+        if (!smartState.isEmpty()) return "⇄ Basic (✨ AI failed: " + smartState + ") · ";
+        return "⇄ Basic · ";
     }
 
     private String activePhraseRaw() {
@@ -2063,7 +2067,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             // Do not replace a useful preview with a flashing loading message.
             Translator translator = japaneseInput ? jaToEn : enToJa;
             if (translator == null) return;
-            // Whole message for context; only very long ones are split, between sentences.
+            // The whole message in one piece, so the translation keeps its full context.
             boolean toJapanese = !japaneseInput;
             TranslationModels.translateLong(translator, source, toJapanese, result -> {
                 if (version != requestVersion || translateView == null) return;
@@ -2073,6 +2077,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 }
                 latestTranslation = JapaneseStyle.rewrite(this, result, japaneseInput);
                 smartTranslation = false;
+                smartState = "";
                 latestSourceRaw = sourceRaw;
                 latestSourceTrim = source;
                 updateTranslationBar();
@@ -2093,15 +2098,35 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (privateField || !Smart.ready(this)) return;
         pendingSmart = () -> {
             if (version != requestVersion) return;
+            smartState = "…";
+            updateTranslationBar();
+            boolean[] answered = {false};
+            // Don't leave "thinking…" up forever if the model never answers.
+            handler.postDelayed(() -> {
+                if (answered[0] || version != requestVersion) return;
+                Smart.noteError(this, "translate", "no answer after 30 s");
+                smartState = "no answer";
+                updateTranslationBar();
+            }, 30000);
             Smart.restyle(english, draft, JapaneseStyle.current(this), new SmartCallback() {
                 @Override public void onResult(String text) {
+                    answered[0] = true;
                     if (version != requestVersion || translateView == null || japaneseInput) return;
                     latestTranslation = text;
                     smartTranslation = true;
+                    smartState = "";
                     updateTranslationBar();
                     if (explaining) updateExplanation();
                 }
-                @Override public void onError(String message) { /* keep the offline translation */ }
+                @Override public void onError(String message) {
+                    // Keep the basic translation, but say why the AI didn't replace it.
+                    answered[0] = true;
+                    Smart.noteError(KotoKeyboardService.this, "translate", message);
+                    if (version != requestVersion || translateView == null) return;
+                    smartState = Smart.shortReason(message);
+                    updateTranslationBar();
+                }
+                @Override public boolean wanted() { return version == requestVersion; }
             });
         };
         handler.postDelayed(pendingSmart, 650);

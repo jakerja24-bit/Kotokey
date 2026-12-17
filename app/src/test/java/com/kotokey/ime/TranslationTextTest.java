@@ -38,17 +38,12 @@ public class TranslationTextTest {
         assertEquals(Arrays.asList(s), TranslationText.chunks(s, TranslationText.CHUNK));
     }
 
-    @Test public void longMessagesSplitOnlyBetweenSentences() {
+    @Test public void longMessagesAreNeverSplit() {
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 12; i++) b.append("This is sentence number ").append(i).append(", and it has a comma in it. ");
+        for (int i = 0; i < 30; i++) b.append("This is sentence number ").append(i).append(", with a comma. ");
         String text = b.toString();
-        List<String> c = TranslationText.chunks(text, TranslationText.CHUNK);
-        assertTrue(c.size() >= 2);
-        assertEquals(text, String.join("", c));
-        for (String chunk : c) {
-            assertTrue(chunk.trim().endsWith("."));            // never cut mid-sentence
-            assertTrue(chunk.length() <= TranslationText.CHUNK);
-        }
+        assertTrue(text.length() > 300 && text.length() < TranslationText.MAX_CHARS);
+        assertEquals(Arrays.asList(text), TranslationText.chunks(text, TranslationText.CHUNK));
     }
 
     @Test public void joinsTranslations() {

@@ -4,6 +4,8 @@ package com.kotokey.ime;
 public interface SmartCallback {
     void onResult(String text);
     void onError(String message);
+    /** False once the answer is no longer needed (you kept typing): the request is then skipped. */
+    default boolean wanted() { return true; }
 
     /** Model availability, one of the {@code SmartModel} status constants. */
     interface Status { void onStatus(int status); }

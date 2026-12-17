@@ -288,7 +288,8 @@ public final class MainActivity extends Activity {
         ui.clear();
         ui.header("Smart mode ✨", "Free on-device AI · nothing leaves your phone");
         ui.card();
-        TextView status = ui.note("Status: " + Smart.describe(Smart.status()));
+        TextView status = ui.note("Status: " + Smart.describe(Smart.status())
+                + (Smart.lastError(this).isEmpty() ? "" : "\nLast problem: " + Smart.lastError(this)));
         ui.switchRow("Use Smart mode", "When available, use the phone's built-in AI (Gemini Nano)", Smart.enabled(this),
                 on -> Smart.setEnabled(this, on));
         TextView action = ui.valueRow("Check again", "Looks for Gemini Nano on this phone", "Check", null);

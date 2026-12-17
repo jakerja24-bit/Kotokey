@@ -91,6 +91,7 @@ final class CrashLog {
                 .append("Phone: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" · Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                 .append("Smart mode: ").append(Smart.describe(Smart.status())).append('\n')
+                .append("Last Smart mode error: ").append(Smart.lastError(c).isEmpty() ? "none" : Smart.lastError(c)).append('\n')
                 .append("Language: ").append(Locale.getDefault().toLanguageTag()).append("\n\n");
         String log = read(c);
         if (log.isEmpty()) b.append("No crashes recorded.\n");

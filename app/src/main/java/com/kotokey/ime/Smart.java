@@ -93,6 +93,32 @@ final class Smart {
         }
     }
 
+    /** The last thing that went wrong with Smart mode, kept for "Report a problem". */
+    static volatile String lastError = "";
+
+    static void noteError(Context c, String what, String message) {
+        lastError = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date())
+                + " " + what + ": " + message;
+        if (c != null) prefs(c).edit().putString("last_error", lastError).apply();
+    }
+
+    static String lastError(Context c) {
+        if (!lastError.isEmpty()) return lastError;
+        return prefs(c).getString("last_error", "");
+    }
+
+    /** Short, readable reason for the translation bar. */
+    static String shortReason(String message) {
+        if (message == null) return "no answer";
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("background") || m.contains("foreground")) return "Android blocks it for keyboards";
+        if (m.contains("busy") || m.contains("quota") || m.contains("rate")) return "busy, try again";
+        if (m.contains("incomplete")) return "answer was cut short";
+        if (m.contains("unclear")) return "unclear answer";
+        if (m.contains("timed out") || m.contains("no answer")) return "no answer";
+        return message.length() > 40 ? message.substring(0, 40) + "…" : message;
+    }
+
     private static void ask(String prompt, SmartCallback callback) {
         String cached;
         synchronized (CACHE) { cached = CACHE.get(prompt); }
@@ -104,6 +130,7 @@ final class Smart {
                     callback.onResult(text);
                 }
                 @Override public void onError(String message) { callback.onError(message); }
+                @Override public boolean wanted() { return callback.wanted(); }
             });
         } catch (Throwable t) {
             callback.onError("Smart mode isn't available on this phone");
@@ -134,6 +161,10 @@ final class Smart {
 
     /** Translate an English message into natural Japanese in the chosen style. */
     static void restyle(String english, String draft, String style, SmartCallback callback) {
+        restyleInternal(english, draft, style, callback);
+    }
+
+    private static void restyleInternal(String english, String draft, String style, SmartCallback callback) {
         int i = styleIndex(style);
         StringBuilder p = new StringBuilder()
                 .append("Translate the English text message into Japanese the way a native Japanese speaker would really text it.\n")
@@ -157,6 +188,7 @@ final class Smart {
                 else callback.onResult(clean);
             }
             @Override public void onError(String message) { callback.onError(message); }
+            @Override public boolean wanted() { return callback.wanted(); }
         });
     }
 
