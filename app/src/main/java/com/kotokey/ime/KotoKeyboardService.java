@@ -334,6 +334,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         touchModel.load(this);
+        Smart.refreshIfStale(this);
         engine = null;
         if (root != null) {
             loadAppearance();
@@ -2027,9 +2028,16 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (!translationEnabled) { renderSuggestions(); return; }
         if (privateField || numberField) translateView.setText("🔒 Translation disabled in this field");
         else if (!modelsReady()) translateView.setText("↓ Open KotoKey Setup to download translation models");
-        else if (!latestTranslation.isEmpty()) translateView.setText((smartTranslation ? "✨ " : "⇄  ") + latestTranslation + "    ↳ tap to replace");
+        else if (!latestTranslation.isEmpty()) translateView.setText(translationLabel() + latestTranslation + "    ↳ tap to replace");
         else translateView.setText(japaneseInput ? "Type Japanese to see English here…" : "Type English to see Japanese here…");
         renderSuggestions();
+    }
+
+    /** Which engine made the translation: ✨ AI (on-device Gemini Nano) or ⇄ Basic (offline translator). */
+    private String translationLabel() {
+        if (smartTranslation) return "✨ AI · ";
+        if (japaneseInput) return "⇄ ";
+        return Smart.ready(this) ? "⇄ Basic (✨ AI coming…) · " : "⇄ Basic · ";
     }
 
     private String activePhraseRaw() {

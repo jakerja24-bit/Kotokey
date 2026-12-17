@@ -56,6 +56,7 @@ final class Smart {
     static void refresh(Context c, Runnable done) {
         if (checking) { if (done != null) done.run(); return; }
         checking = true;
+        lastRefresh = System.currentTimeMillis();
         try {
             SmartModel.checkStatus(s -> {
                 checking = false;
@@ -69,6 +70,16 @@ final class Smart {
             status = SmartModel.UNSUPPORTED;
             if (done != null) done.run();
         }
+    }
+
+    private static long lastRefresh;
+
+    /** Check again every few minutes while not ready (the system may finish a download meanwhile). */
+    static void refreshIfStale(Context c) {
+        long now = System.currentTimeMillis();
+        if (status == SmartModel.AVAILABLE || status == SmartModel.UNSUPPORTED || now - lastRefresh < 5 * 60 * 1000) return;
+        lastRefresh = now;
+        refresh(c, null);
     }
 
     static void download(SmartCallback.Download callback) {
@@ -101,17 +112,43 @@ final class Smart {
 
     // ----- Prompts ---------------------------------------------------------------------------
 
-    /** Rewrite a machine translation into natural Japanese in the chosen style. */
+    /**
+     * Example messages for each style (same order as {@link JapaneseStyle#KEYS}). A small
+     * on-device model follows examples far better than descriptions, so each style shows how a
+     * native speaker would actually text the same three messages.
+     */
+    private static final String[] EXAMPLES_EN = {
+        "I'm tired so I'm going to bed.",
+        "Did you eat yet?",
+        "That movie was really fun. Let's go again next week!",
+        "Sorry, I'm running about 10 minutes late.",
+    };
+    private static final String[][] EXAMPLES_JA = {
+        {"疲れたから、もう寝るわ。", "もう飯食った？", "あの映画、マジで面白かったな。来週また行こうぜ！", "悪い、10分くらい遅れる。"},
+        {"疲れたから、もう寝る。", "もうご飯食べた？", "あの映画、本当に面白かった。来週また行こう！", "ごめん、10分くらい遅れる。"},
+        {"疲れたからもう寝るね！", "ご飯もう食べた？", "あの映画めっちゃ面白かったよね！来週また行こうよ！", "ごめん！10分くらい遅れちゃう。"},
+        {"疲れたので、もう寝ます。", "もうご飯を食べましたか？", "あの映画は本当に面白かったです。来週また行きましょう！", "すみません、10分ほど遅れます。"},
+        {"疲れておりますので、本日はこれで休ませていただきます。", "お食事はもうお済みでしょうか。", "あの映画は大変興味深いものでした。来週もぜひご一緒させてください。", "大変申し訳ございません。10分ほど遅れて到着いたします。"},
+        {"疲れちゃったから、もう寝るね。おやすみ。", "ご飯もう食べた？", "あの映画、すごく楽しかったね。来週また一緒に行こうね！", "ごめんね、10分くらい遅れちゃう。待っててね。"},
+    };
+
+    /** Translate an English message into natural Japanese in the chosen style. */
     static void restyle(String english, String draft, String style, SmartCallback callback) {
-        String desc = JapaneseStyle.DESCRIPTIONS[styleIndex(style)];
-        String prompt = "You translate English text messages into natural, everyday Japanese.\n"
-                + "Style: " + JapaneseStyle.NAMES[styleIndex(style)] + " (" + desc + ").\n"
-                + "Keep the meaning exactly. Sound like a native speaker texting, not a textbook.\n"
-                + "Reply with only the Japanese text, no romaji, no notes, no quotes.\n\n"
-                + "English: " + english + "\n"
-                + "Rough translation: " + draft + "\n"
-                + "Natural Japanese:";
-        ask(prompt, new SmartCallback() {
+        int i = styleIndex(style);
+        StringBuilder p = new StringBuilder()
+                .append("Translate the English text message into Japanese the way a native Japanese speaker would really text it.\n")
+                .append("- Translate the meaning, not word for word. Drop pronouns and words Japanese leaves out.\n")
+                .append("- Style: ").append(JapaneseStyle.NAMES[i]).append(". ").append(JapaneseStyle.DESCRIPTIONS[i]).append(".\n")
+                .append("- Keep names, brands and apps in English letters (ChatGPT, iPhone). Fix obvious English typos first.\n")
+                .append("- Reply with only the Japanese message: no romaji, no quotes, no explanations.\n\n")
+                .append("Examples in this style:\n");
+        for (int k = 0; k < EXAMPLES_EN.length; k++)
+            p.append("English: ").append(EXAMPLES_EN[k]).append("\nJapanese: ").append(EXAMPLES_JA[i][k]).append("\n\n");
+        // The offline translator's version is often stiff; offer it only as a hint for meaning.
+        if (draft != null && !draft.isEmpty())
+            p.append("(A machine translation, often stiff or wrong, for reference only: ").append(draft).append(")\n");
+        p.append("English: ").append(english.trim()).append("\nJapanese:");
+        ask(p.toString(), new SmartCallback() {
             @Override public void onResult(String text) {
                 String clean = cleanJapanese(text);
                 if (clean == null) callback.onError("Unclear answer");

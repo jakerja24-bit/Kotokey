@@ -102,6 +102,7 @@ public final class MainActivity extends Activity {
         }
 
         updateBanner();
+        smartBanner();
 
         ui.card();
         ui.row("Smart mode ✨", Smart.describe(Smart.status()) , () -> page(this::smartPage, true));
@@ -536,6 +537,19 @@ public final class MainActivity extends Activity {
     }
 
     // ----- Helpers ----------------------------------------------------------------------------
+
+    /** Main page: make it obvious when the on-device AI translator can be switched on. */
+    private void smartBanner() {
+        int st = Smart.status();
+        if (!Smart.enabled(this) || st == SmartModel.AVAILABLE || st == Smart.UNKNOWN) return;
+        ui.card();
+        if (st == SmartModel.DOWNLOADABLE || st == SmartModel.DOWNLOADING)
+            ui.valueRow("✨ Turn on AI translations", "Your phone supports the free on-device AI. Download it once for much more natural Japanese.",
+                    st == SmartModel.DOWNLOADING ? "…" : "Set up", () -> page(this::smartPage, true));
+        else
+            ui.valueRow("AI translations unavailable", "This phone doesn't have Gemini Nano, so translations use the basic offline translator (⇄ Basic).",
+                    "Details", () -> page(this::smartPage, true));
+    }
 
     /** A banner on the main page when a newer build is out. */
     private void updateBanner() {
