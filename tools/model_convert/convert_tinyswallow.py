@@ -32,3 +32,4 @@ converter.convert_to_litert(
     llm_model_type="qwen2p5",
 )
 print("files:", os.listdir(out))
+# v2: pinned torch 2.11 / torchao 0.17

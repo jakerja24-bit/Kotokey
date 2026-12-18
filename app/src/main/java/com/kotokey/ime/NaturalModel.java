@@ -22,19 +22,22 @@ import java.util.Map;
 
 /**
  * The optional "natural translation" model: a small open language model that runs fully offline
- * through LiteRT-LM (see {@link LocalLlm}). It is a one-time download from Hugging Face, kept in
+ * through LiteRT-LM (see {@link LocalLlm}). It is a one-time download from this project's releases, kept in
  * KotoKey's own storage, and used automatically for English ↔ Japanese once installed.
  *
  * <p>When it is not installed, or it fails, the keyboard keeps the ML Kit translation with the
  * rule-based clean-up, so nothing gets worse.
  */
 public final class NaturalModel {
-    // Apache-2.0, no sign-in needed. Picked from the evaluation in docs/TRANSLATION_ENGINE.md.
-    static final String NAME = "Qwen2.5 1.5B Instruct (LiteRT)";
-    static final String FILE = "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm";
-    static final String URL = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/"
-            + "19edb84c69a0212f29a6ef17ba0d6f278b6a1614/" + FILE + "?download=true";
-    static final long SIZE = 1_597_931_520L;
+    // TinySwallow-1.5B-Instruct (SakanaAI, Apache-2.0), a Japanese-specialised model, converted to
+    // LiteRT-LM by .github/workflows/build-natural-model.yml and published as a release asset of
+    // this project. Chosen by the evaluation in docs/TRANSLATION_ENGINE.md.
+    static final String NAME = "TinySwallow 1.5B (Japanese)";
+    static final String FILE = "kotokey-natural-tinyswallow-1.5b.litertlm";
+    static final String URL = "https://github.com/jakerja24-bit/Kotokey/releases/download/"
+            + "natural-model-tinyswallow-v1/" + FILE;
+    /** Approximate size, for the download button; the real size is checked after download. */
+    static final long SIZE = 1_600_000_000L;
     static final int MIN_RAM_GB = 6;
 
     private static final String PREFS = "natural_model";
@@ -49,7 +52,10 @@ public final class NaturalModel {
 
     static boolean installed(Context c) {
         File f = file(c);
-        return f.isFile() && f.length() == SIZE;
+        if (!f.isFile() || f.length() < 500_000_000L) return false;
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (p.getLong("done_size", -1) != f.length()) progress(c);   // records done_size when finished
+        return p.getLong("done_size", -1) == f.length();
     }
 
     static boolean enabled(Context c) {
@@ -84,11 +90,12 @@ public final class NaturalModel {
         File f = file(c);
         File parent = f.getParentFile();
         if (parent != null) parent.mkdirs();
-        if (f.exists() && f.length() != SIZE) f.delete();
+        if (f.exists()) f.delete();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("done_size").apply();
         DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
         DownloadManager.Request r = new DownloadManager.Request(Uri.parse(URL))
                 .setTitle("KotoKey natural translation model")
-                .setDescription(NAME + " · " + (SIZE / 1_000_000) + " MB")
+                .setDescription(NAME + " · about " + (SIZE / 1_000_000) + " MB")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationUri(Uri.fromFile(f))
                 .setAllowedOverMetered(true);
@@ -106,6 +113,8 @@ public final class NaturalModel {
             long done = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long total = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             int status = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if (status == DownloadManager.STATUS_SUCCESSFUL && total > 0 && file(c).length() == total)
+                c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("done_size", total).apply();
             return new long[] {done, total > 0 ? total : SIZE, status};
         }
     }
@@ -120,6 +129,7 @@ public final class NaturalModel {
     static void delete(Context c) {
         cancel(c);
         file(c).delete();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("done_size").apply();
     }
 
     static String describe(Context c) {

@@ -15,7 +15,7 @@ The built-in offline translator works word by word, so messages came out literal
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
 
 **New: optional natural-translation model (Settings → Natural translation model)**
-- A one-time 1.6 GB download. It is a small open AI model that reads the whole message and writes it the way a person would text it, in your chosen style. It also improves Japanese → English.
+- A one-time download of about 1.6 GB: TinySwallow 1.5B, a small open model trained specially for Japanese (by Sakana AI, Apache-2.0 licence), converted to run on phones. It reads the whole message and writes it the way a person would text it, in your chosen style. It also handles Japanese → English.
 - It runs fully offline, *inside the keyboard*, so the Gemini Nano foreground problem doesn't apply. It needs Android 12+. 6 GB+ of RAM is recommended.
 - After you pause typing, the bar shows the basic translation (⇄), then switches to **✨ Natural** a few seconds later.
 - It runs in a separate process, so if memory runs low the keyboard keeps working.
