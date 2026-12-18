@@ -33,3 +33,4 @@ converter.convert_to_litert(
 )
 print("files:", os.listdir(out))
 # v2: pinned torch 2.11 / torchao 0.17
+# v3: tensorflow-cpu for the TFLite schema

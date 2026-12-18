@@ -28,7 +28,7 @@ jobs:
         run: |
           # Versions from the converter's release (May 2026), so they work together.
           pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.11.0"
-          pip install "litert-torch==0.9.1" "litert-lm-builder==0.11.0" "torchao==0.17.0" "torch==2.11.0" huggingface_hub protobuf
+          pip install "litert-torch==0.9.1" "litert-lm-builder==0.11.0" "torchao==0.17.0" "torch==2.11.0" "tensorflow-cpu==2.21.0" huggingface_hub protobuf
           pip list | grep -i -E "litert|torch|quantizer|transformers"
       - name: Download TinySwallow-1.5B-Instruct
         run: |
