@@ -45,3 +45,4 @@ print("files:", os.listdir(out))
 # v2: pinned torch 2.11 / torchao 0.17
 # v3: tensorflow-cpu for the TFLite schema
 # v4: transposed KV cache + mask as input (runtime saw a 2-token context before)
+# v5: EGL for the 0.11 test runtime

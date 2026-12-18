@@ -27,8 +27,10 @@ android {
     packaging {
         jniLibs {
             pickFirsts += ['**/liblitertlm_jni.so']
-            // The natural-translation model only runs on 64-bit phones; don't ship its 32-bit libraries.
-            excludes += ['lib/armeabi-v7a/liblitert*', 'lib/x86/liblitert*', 'lib/armeabi-v7a/libLiteRt*', 'lib/x86/libLiteRt*']
+            // The natural-translation model runs on 64-bit ARM phones only. Its runtime is ~23 MB per ABI,
+            // so the 32-bit and x86_64 (emulator / Chromebook) copies are left out of the APK.
+            excludes += ['lib/armeabi-v7a/liblitert*', 'lib/x86/liblitert*', 'lib/x86_64/liblitert*',
+                         'lib/armeabi-v7a/libLiteRt*', 'lib/x86/libLiteRt*', 'lib/x86_64/libLiteRt*']
         }
     }
     compileOptions {

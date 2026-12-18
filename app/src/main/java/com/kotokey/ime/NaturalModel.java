@@ -66,11 +66,11 @@ public final class NaturalModel {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
     }
 
-    /** The LiteRT-LM runtime needs Android 12+ and a 64-bit phone. */
+    /** The LiteRT-LM runtime needs Android 12+ and a 64-bit ARM phone (the only ABI its libraries ship for). */
     static boolean supported() {
         if (android.os.Build.VERSION.SDK_INT < 31) return false;
         String abi = android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "";
-        return abi.equals("arm64-v8a") || abi.equals("x86_64");
+        return abi.equals("arm64-v8a");
     }
 
     static boolean ready(Context c) { return supported() && enabled(c) && installed(c); }

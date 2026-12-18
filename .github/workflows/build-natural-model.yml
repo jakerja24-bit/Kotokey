@@ -51,6 +51,7 @@ jobs:
       # Gate: a file the runtime can't run is never published.
       - name: Test the converted file on the held-out sets
         run: |
+          sudo apt-get install -y -qq libegl1 libgles2 >/dev/null
           pip install "litert-lm-api==0.11.0"
           python tools/model_convert/run_litertlm_eval.py "$MODEL" out/eval
       - name: Publish
