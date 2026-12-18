@@ -247,6 +247,21 @@ public class TranslationEngineTest {
         }
     }
 
+    @Test public void promptPolicyFromTheDevSetEvaluation() throws Exception {
+        TranslationPrompt p = prompt();
+        assertEquals(java.util.Arrays.asList("v1", "ja0"), p.policy(true));
+        assertEquals(java.util.Arrays.asList("ja0"), p.policy(false));
+        String ja0 = p.build("ja0", "I miss u", "romantic", true);
+        assertTrue(ja0, ja0.endsWith("英語：I miss u") && ja0.contains("僕"));
+        assertTrue(p.build("ja0", "またね", null, false).endsWith("日本語：またね"));
+    }
+
+    @Test public void modelAnnotationsAreStripped() {
+        // Seen in eval run 3 (TinySwallow): markdown labels and a trailing "(Translation: …)".
+        assertEquals("ありがとう！助かった", TranslationPrompt.clean("**Japanese:** ありがとう！助かった", "Thanks! That helped", true));
+        assertEquals("本当に行きたいんだけど、忙しくて...", TranslationPrompt.clean("本当に行きたいんだけど、忙しくて...   (Translation: I really want to go, but I'm so busy...)", "I really want to go but I'm busy", true));
+    }
+
     @Test public void copiedPromptExamplesAreRejected() throws Exception {
         TranslationPrompt p = prompt();
         // The 1.5B model answered the user's example message with this prompt example (eval run 1, d01).

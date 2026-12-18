@@ -63,12 +63,29 @@ public final class TranslationPrompt {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    /** Which prompt format the app uses ("v1" few-shot, or "ja0" Japanese instruction); set in the JSON. */
-    String variant() { return root.optString("app_prompt", "v1"); }
+    /**
+     * Prompt formats to try, in order, for one direction ("v1" few-shot or "ja0" Japanese
+     * instruction). The next one is used only when the model's answer is rejected.
+     */
+    java.util.List<String> policy(boolean toJapanese) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        JSONObject p = root.optJSONObject("app_policy");
+        JSONArray a = p == null ? null : p.optJSONArray(toJapanese ? "en_ja" : "ja_en");
+        if (a != null) for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
+        if (out.isEmpty()) out.add("v1");
+        return out;
+    }
 
-    /** English → Japanese prompt in the given style (a key of {@link JapaneseStyle#KEYS}). */
+    /** The prompt for one format of {@link #policy}. */
+    public String build(String variant, String text, String style, boolean toJapanese) {
+        if (variant.equals("ja0"))
+            return toJapanese ? japaneseInstruction("ja_instruction_en_ja", text, style)
+                    : japaneseInstruction("ja_instruction_ja_en", text, null);
+        return toJapanese ? englishToJapanese(text, style) : japaneseToEnglish(text);
+    }
+
+    /** English → Japanese few-shot prompt in the given style (a key of {@link JapaneseStyle#KEYS}). */
     public String englishToJapanese(String text, String style) {
-        if (variant().equals("ja0")) return japaneseInstruction("ja_instruction_en_ja", text, style);
         try {
             JSONObject styles = root.getJSONObject("styles");
             JSONObject s = styles.has(style) ? styles.getJSONObject(style) : styles.getJSONObject("masculine");
@@ -91,7 +108,6 @@ public final class TranslationPrompt {
 
     /** Japanese → English prompt. */
     public String japaneseToEnglish(String text) {
-        if (variant().equals("ja0")) return japaneseInstruction("ja_instruction_ja_en", text, null);
         try {
             StringBuilder b = new StringBuilder("You translate Japanese text messages into English.\n\n");
             JSONArray rules = root.getJSONArray("ja_en_rules");
@@ -139,14 +155,15 @@ public final class TranslationPrompt {
      */
     public static String clean(String answer, String source, boolean toJapanese) {
         if (answer == null) return null;
-        String out = answer.trim();
+        String out = answer.trim().replaceAll("(?m)\\s*[(（](Translation|訳)[:：].*$", "").trim();
         // "Here's the translation:" and similar: use the next line, if there is one.
         boolean aboutTranslation = META.matcher(source).find() || source.contains("訳");
         String first = out.split("\n", 2)[0];
         if (!aboutTranslation && META.matcher(first).find()) out = out.contains("\n") ? out.split("\n", 2)[1].trim() : "";
         if (!aboutTranslation && META.matcher(out.split("\n", 2)[0]).find()) return null;
         out = out.split("\\n\\s*(English|Japanese|英語|日本語)\\s*[:：]", 2)[0];
-        out = out.replaceFirst("^(Japanese|English|日本語|英語)\\s*[:：]\\s*", "").trim();
+        out = out.replaceFirst("^(\\*\\*)?(Japanese|English|日本語|英語|訳)(\\*\\*)?\\s*[:：]\\s*(\\*\\*)?\\s*", "").trim();
+
         out = out.replaceAll("^[「\"'“]+|[」\"'”]+$", "").trim();
         if (out.isEmpty()) return null;
         boolean hasJapanese = Kana.isJapanese(out);

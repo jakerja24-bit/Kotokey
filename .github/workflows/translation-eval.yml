@@ -20,6 +20,7 @@ on:
 
 jobs:
   evaluate:
+    if: ${{ inputs.models != 'converted' && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -47,3 +48,27 @@ jobs:
         with:
           name: translation-eval
           path: eval-results/
+
+  # The converted file the phone downloads, with the app's prompt policy.
+  converted-model:
+    if: ${{ inputs.models == 'converted' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the published model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download natural-model-tinyswallow-v1 -p "*.litertlm" -D model || { echo "Model not published yet"; exit 0; }
+          ls -la model
+      - name: Held-out test of the converted model
+        run: |
+          [ -d model ] || exit 0
+          pip install litert-lm-api
+          python tools/model_convert/run_litertlm_eval.py model/*.litertlm converted-results

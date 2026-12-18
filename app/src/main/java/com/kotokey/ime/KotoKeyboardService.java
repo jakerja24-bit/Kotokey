@@ -2120,6 +2120,34 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     private String aiKey(String english) { return JapaneseStyle.current(this) + "\n" + english; }
 
+    /** Try the prompt formats in order; the next one only if the model's answer was rejected. */
+    private void askNatural(TranslationPrompt tp, java.util.List<String> formats, int i, String source,
+                            boolean toJapanese, String style, String key, long version) {
+        String prompt = tp.build(formats.get(i), source, style, toJapanese);
+        natural.generate(prompt, (text, error, info) -> {
+            String clean = error == null ? TranslationPrompt.clean(text, source, toJapanese) : null;
+            if (tp.copiedExample(clean, source)) clean = null;
+            if (clean != null && toJapanese) clean = JapaneseStyle.noFeminineText(clean, style);
+            if (clean == null && error == null && i + 1 < formats.size() && version == requestVersion) {
+                askNatural(tp, formats, i + 1, source, toJapanese, style, key, version);
+                return;
+            }
+            if (clean != null) aiTranslations.put(key, clean);
+            else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer: " + text);
+            if (version != requestVersion || smartTranslation) return;
+            if (clean != null) {
+                latestTranslation = clean;
+                naturalTranslation = true;
+                naturalState = "";
+            } else {
+                naturalState = error != null && error.contains("memory") ? "not enough memory"
+                        : error != null ? "model error" : "unclear answer";
+            }
+            renderSuggestions();
+            updateTranslationBar();
+        });
+    }
+
     private String naturalKey(String source, boolean toJapanese) {
         return "natural\n" + (toJapanese ? JapaneseStyle.current(this) : "en") + "\n" + source;
     }
@@ -2137,34 +2165,17 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (natural == null) natural = new NaturalModel.Client(this);
             final String key = naturalKey(source, toJapanese);
             final String style = JapaneseStyle.current(this);
-            String prompt;
             final TranslationPrompt tp;
+            final java.util.List<String> formats;
             try {
                 tp = TranslationPrompt.get(this);
-                prompt = toJapanese ? tp.englishToJapanese(source, style) : tp.japaneseToEnglish(source);
+                formats = tp.policy(toJapanese);
             } catch (RuntimeException e) {
                 naturalState = "prompt missing"; updateTranslationBar(); return;
             }
             naturalState = "…";
             updateTranslationBar();
-            natural.generate(prompt, (text, error, info) -> {
-                String clean = error == null ? TranslationPrompt.clean(text, source, toJapanese) : null;
-                if (tp.copiedExample(clean, source)) clean = null;
-                if (clean != null && toJapanese) clean = JapaneseStyle.noFeminineText(clean, style);
-                if (clean != null) aiTranslations.put(key, clean);
-                else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer: " + text);
-                if (version != requestVersion || smartTranslation) return;
-                if (clean != null) {
-                    latestTranslation = clean;
-                    naturalTranslation = true;
-                    naturalState = "";
-                } else {
-                    naturalState = error != null && error.contains("memory") ? "not enough memory"
-                            : error != null ? "model error" : "unclear answer";
-                }
-                renderSuggestions();
-                updateTranslationBar();
-            });
+            askNatural(tp, formats, 0, source, toJapanese, style, key, version);
         };
         handler.postDelayed(pendingNatural, 700);
     }

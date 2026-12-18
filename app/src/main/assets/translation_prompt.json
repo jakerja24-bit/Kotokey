@@ -184,5 +184,15 @@
     "- 直訳ではなく意味と気持ちを訳す。スラング（草、それな、マジで）も自然な英語にする。",
     "- 絵文字はそのまま残す。",
     "- 英訳だけを出力する。説明やコメントは書かない。"
-  ]
+  ],
+  "app_policy": {
+    "en_ja": [
+      "v1",
+      "ja0"
+    ],
+    "ja_en": [
+      "ja0"
+    ],
+    "_note": "Chosen on the dev sets (eval run 3): first format, then the next if the answer is rejected."
+  }
 }

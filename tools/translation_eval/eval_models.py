@@ -73,6 +73,39 @@ def chat_messages(text, style, to_ja):
     return msgs
 
 
+def _norm(t):
+    return re.sub(r"[\s。、！？!?.,]", "", t)
+
+
+EXAMPLE_IN = {_norm(a) for st in PROMPT["styles"].values() for a, _ in st["examples"]} | {_norm(a) for a, _ in PROMPT["ja_en_examples"]}
+EXAMPLE_OUT = {_norm(b) for st in PROMPT["styles"].values() for _, b in st["examples"]} | {_norm(b) for _, b in PROMPT["ja_en_examples"]}
+
+
+def accept(out, src, to_ja):
+    """Mirror of the app's checks on a model answer (TranslationPrompt.clean + copiedExample)."""
+    if not out:
+        return False
+    has_ja = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", out))
+    if to_ja and not has_ja:
+        return False
+    if not to_ja and re.search(r"[\u3040-\u30ff]", out):
+        return False
+    if META.search(out.split("\n")[0]) and not META.search(src):
+        return False
+    n = len(src.strip())
+    if n > 20 and len(out) < n * (0.18 if to_ja else 0.6):
+        return False
+    if len(out) > n * (3 if to_ja else 6) + 40:
+        return False
+    if _norm(out) in EXAMPLE_OUT and _norm(src) not in EXAMPLE_IN:
+        return False
+    return True
+
+
+def policy(to_ja):
+    return PROMPT["app_policy"]["en_ja" if to_ja else "ja_en"]
+
+
 def build(variant, text, style, to_ja):
     """Messages for a prompt variant: v1 (few-shot in one message), ja0, chat."""
     if variant == "chat":
@@ -84,12 +117,12 @@ def build(variant, text, style, to_ja):
 
 def clean(out):
     """Mirror of TranslationPrompt.clean(): first answer only, no labels or quotes."""
-    out = out.strip()
+    out = re.sub(r"(?m)\s*[(（](Translation|訳)[:：].*$", "", out.strip()).strip()
     if META.search(out.split("\n")[0]):
         lines = [l for l in out.split("\n")[1:] if l.strip()]
         out = lines[0] if lines else ""
     out = re.split(r"\n\s*(English|Japanese)\s*:", out)[0]
-    out = re.sub(r"^(Japanese|English)\s*:\s*", "", out).strip()
+    out = re.sub(r"^(\*\*)?(Japanese|English|日本語|英語|訳)(\*\*)?\s*[:：]\s*(\*\*)?\s*", "", out).strip()
     return out.strip("「」\"' ")
 
 

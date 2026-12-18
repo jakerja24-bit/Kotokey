@@ -30,7 +30,8 @@ def run(prompt):
 
 
 rows_all = {}
-for set_name in ["dev_en_ja", "heldout_en_ja", "dev_ja_en", "heldout_ja_en"]:
+SETS = (sys.argv[3] if len(sys.argv) > 3 else "dev_en_ja,heldout_en_ja,dev_ja_en,heldout_ja_en").split(",")
+for set_name in SETS:
     items = json.load(open(os.path.join(E.HERE, set_name + ".json"), encoding="utf-8"))["items"]
     to_ja = set_name.endswith("en_ja")
     rows = []
@@ -38,10 +39,18 @@ for set_name in ["dev_en_ja", "heldout_en_ja", "dev_ja_en", "heldout_ja_en"]:
         src = it["en"] if to_ja else it["ja"]
         style = it.get("style", "masculine")
         t0 = time.time()
-        raw = run(E.en_ja_prompt(src, style) if to_ja else E.ja_en_prompt(src))
-        o = E.clean(raw)
-        rows.append({"id": it["id"], "src": src, "ref": it["ref"], "out": o, "raw": raw,
+        # The app's policy: try each prompt format in order until an answer passes the app's checks.
+        o, used, raw = None, None, ""
+        for variant in E.policy(to_ja):
+            raw = run(E.build(variant, src, style, to_ja)[0]["content"])
+            cand = E.clean(raw)
+            if E.accept(cand, src, to_ja):
+                o, used = cand, variant
+                break
+        # None = the app keeps the basic (ML Kit) translation for this message.
+        o = o or ""
+        rows.append({"id": it["id"], "prompt": used, "src": src, "ref": it["ref"], "out": o, "raw": raw,
                      "seconds": round(time.time() - t0, 1), "flags": E.checks(src, o, to_ja, style)})
-        print("litertlm", it["id"], o.replace("\n", " ")[:300], rows[-1]["flags"], rows[-1]["seconds"], flush=True)
+        print("litertlm", it["id"], used or "REJECTED", o.replace("\n", " ")[:300] or "(basic translation kept)", rows[-1]["flags"], rows[-1]["seconds"], flush=True)
     rows_all[set_name] = rows
 json.dump(rows_all, open(os.path.join(out, "litertlm_results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
