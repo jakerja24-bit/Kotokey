@@ -71,4 +71,17 @@ public class NaturalAnswerCleanupTest {
         assertFalse(en.contains("💦"));   // put back by the emoji step of the pipeline, not by clean()
         assertTrue(TranslationPrompt.clean("I'm so tired today. I'm going to bed.", "今日めっちゃ疲れたー。もう寝るね", false) != null);
     }
+
+    @Test public void answersBorrowingAnExampleAreCaught() {
+        // Both real outputs reuse the prompt's "running about 10 minutes late" example.
+        assertTrue(TranslationPrompt.inventsNumbers("わかった、10分くらい遅れるね。", "That doesn't sound right to me."));
+        assertTrue(TranslationPrompt.inventsNumbers("わかった！ 10分くらい遅れるよ。ごめんね。", "lol no way, that's hilarious"));
+        // Numbers the sender wrote, as digits or words, are fine.
+        assertFalse(TranslationPrompt.inventsNumbers("10分後に着くよ", "running late, there in 10"));
+        assertFalse(TranslationPrompt.inventsNumbers("10分くらい遅れる", "running ten minutes late"));
+        assertFalse(TranslationPrompt.inventsNumbers("I'll be there in 5 minutes", "５分で着く"));
+        assertFalse(TranslationPrompt.inventsNumbers("三時に会おう", "let's meet at three"));
+        assertFalse(TranslationPrompt.inventsNumbers("申し訳ございません。明日までに資料を送ります。",
+                "I apologize for the late reply. I will send the documents by tomorrow."));
+    }
 }

@@ -1,6 +1,6 @@
-# KotoKey v0.10.2 — More natural translations
+# KotoKey v0.10.3 — More natural translations
 
-versionCode 23 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 24 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -19,7 +19,7 @@ The built-in offline translator works word by word, so messages came out literal
 - It runs fully offline, *inside the keyboard*, so the Gemini Nano foreground problem doesn't apply. It needs Android 12+ on a 64-bit ARM phone (almost every phone from the last several years). 6 GB+ of RAM is recommended.
 - After you pause typing, the bar shows the basic translation (⇄), then switches to **✨ Natural** a few seconds later.
 - It runs in a separate process, so if memory runs low the keyboard keeps working.
-- New in 0.10.2: the model file is rebuilt (the first one couldn't run). Its answers are cleaned: no "Let me know if you need anything else translated!", no emojis you didn't type. Messages that are only 草 / ｗｗｗ / lol translate directly. The APK is smaller (no emulator copy of the model runtime).
+- New in 0.10.2–0.10.3: the model file is rebuilt (the first one couldn't run). Its answers are cleaned: no "Let me know if you need anything else translated!", no emojis you didn't type, and no answers that borrow the prompt's examples (spotted by numbers you never wrote). Messages that are only 草 / ｗｗｗ / lol translate directly. The APK is smaller (no emulator copy of the model runtime).
 - On unseen test messages it wrote good, natural Japanese for 10 of 25, usable but imperfect for 12, and got 3 wrong. It's a big step up, not a native speaker. It hasn't been tried on a real phone yet, so please tell me if it shows "✨ model error".
 
 **Honest limits:** see [docs/TRANSLATION_ENGINE.md](../TRANSLATION_ENGINE.md) for how this was tested on sentences that were never used for tuning, the scores, and what still goes wrong.

@@ -99,7 +99,21 @@ def accept(out, src, to_ja):
         return False
     if _norm(out) in EXAMPLE_OUT and _norm(src) not in EXAMPLE_IN:
         return False
+    if invents_numbers(out, src):
+        return False
     return True
+
+
+NUMBER_WORDS = re.compile(r"(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|thousand|million|half|dozen|couple)\b|[一二三四五六七八九十百千万半]")
+
+
+def invents_numbers(out, src):
+    """Mirror of TranslationPrompt.inventsNumbers(): a digit in the answer that the source never had."""
+    to_ascii = lambda t: t.translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+    src_numbers = set(re.findall(r"\d+", to_ascii(src)))
+    if NUMBER_WORDS.search(src):
+        return False
+    return any(n not in src_numbers for n in re.findall(r"\d+", to_ascii(out)))
 
 
 def policy(to_ja):

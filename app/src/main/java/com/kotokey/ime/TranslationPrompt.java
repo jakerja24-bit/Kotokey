@@ -40,7 +40,33 @@ public final class TranslationPrompt {
 
     /** True when the answer is one of the prompt's own examples (and the source wasn't). */
     public boolean copiedExample(String answer, String source) {
-        return answer != null && exampleAnswers.contains(norm(answer)) && !exampleInputs.contains(norm(source));
+        if (answer == null) return false;
+        if (exampleAnswers.contains(norm(answer)) && !exampleInputs.contains(norm(source))) return true;
+        // Partly copied: "That doesn't sound right" → "わかった、10分くらい遅れるね" borrows the
+        // late-by-10-minutes example. Its tell is a number the message never had.
+        return inventsNumbers(answer, source);
+    }
+
+    private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
+    private static final java.util.regex.Pattern NUMBER_WORDS = java.util.regex.Pattern.compile(
+            "(?i)\\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty"
+            + "|hundred|thousand|million|half|dozen|couple)\\b|[一二三四五六七八九十百千万半]");
+
+    /** True when the translation has a number (10, ５) that the source has neither as digits nor as a word. */
+    static boolean inventsNumbers(String answer, String source) {
+        if (answer == null || NUMBER_WORDS.matcher(source).find()) return false;
+        java.util.Set<String> known = new java.util.HashSet<>();
+        java.util.regex.Matcher m = DIGITS.matcher(ascii(source));
+        while (m.find()) known.add(m.group());
+        m = DIGITS.matcher(ascii(answer));
+        while (m.find()) if (!known.contains(m.group())) return true;
+        return false;
+    }
+
+    private static String ascii(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (char c : s.toCharArray()) b.append(c >= '０' && c <= '９' ? (char) ('0' + (c - '０')) : c);
+        return b.toString();
     }
 
     private static TranslationPrompt cached;

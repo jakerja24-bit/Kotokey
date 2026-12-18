@@ -196,6 +196,10 @@ Fixed in the app after this run. Unit tests (`NaturalAnswerCleanupTest`) are bui
 - Sign-offs such as "Let me know if you need anything else translated!" are removed.
 - Markdown (`**…**`) is removed.
 - Emojis the model added that the sender never typed are removed. Typed ones are kept.
+- Answers with a number the message never had are rejected, and the next prompt format is tried.
+  On two dev messages the model borrowed the prompt's "running about 10 minutes late" example:
+  "That doesn't sound right to me" → わかった、10分くらい遅れるね. The app's old check only
+  caught exact copies.
 - Messages under 3 characters skip the model.
 - Laughter-only messages map directly: 草/ｗｗｗ → "lol", "lol" → 笑.
 
