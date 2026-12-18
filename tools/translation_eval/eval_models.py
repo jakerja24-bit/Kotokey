@@ -29,7 +29,7 @@ def en_ja_prompt(text, style):
     lines += ["", "Style: " + s["desc"], "", "Examples:"]
     for en, ja in s["examples"]:
         lines += ["English: " + en, "Japanese: " + ja, ""]
-    lines += ["English: " + text.strip(), PROMPT["en_ja_final"], "Japanese:"]
+    lines += ["English: " + text.strip(), "Japanese:"]
     return "\n".join(lines)
 
 
@@ -39,11 +39,47 @@ def ja_en_prompt(text):
     lines += ["", "Examples:"]
     for ja, en in PROMPT["ja_en_examples"]:
         lines += ["Japanese: " + ja, "English: " + en, ""]
-    lines += ["Japanese: " + text.strip(), PROMPT["ja_en_final"], "English:"]
+    lines += ["Japanese: " + text.strip(), "English:"]
     return "\n".join(lines)
 
 
 META = re.compile(r"(?i)here'?s the translation|here is the translation|please provide|provide the (japanese|english)|translat(e|ion|ing)|i need more context|let me know|翻訳")
+
+
+def ja_zero_en_ja(text, style):
+    """Variant "ja0": Japanese instruction, no examples (small models copy examples)."""
+    lines = list(PROMPT["ja_instruction_en_ja"])
+    lines += ["- 文体：" + PROMPT["ja_style"].get(style, PROMPT["ja_style"]["masculine"]), "", "英語：" + text.strip()]
+    return "\n".join(lines)
+
+
+def ja_zero_ja_en(text):
+    return "\n".join(PROMPT["ja_instruction_ja_en"] + ["", "日本語：" + text.strip()])
+
+
+def chat_messages(text, style, to_ja):
+    """Variant "chat": rules as the system message, examples as earlier turns."""
+    if to_ja:
+        s = PROMPT["styles"].get(style, PROMPT["styles"]["masculine"])
+        system = "You translate English text messages into Japanese.\n" + "\n".join("- " + r for r in PROMPT["en_ja_rules"]) + "\nStyle: " + s["desc"]
+        examples = s["examples"]
+    else:
+        system = "You translate Japanese text messages into English.\n" + "\n".join("- " + r for r in PROMPT["ja_en_rules"])
+        examples = PROMPT["ja_en_examples"]
+    msgs = [{"role": "system", "content": system}]
+    for a, b in examples:
+        msgs += [{"role": "user", "content": a}, {"role": "assistant", "content": b}]
+    msgs.append({"role": "user", "content": text.strip()})
+    return msgs
+
+
+def build(variant, text, style, to_ja):
+    """Messages for a prompt variant: v1 (few-shot in one message), ja0, chat."""
+    if variant == "chat":
+        return chat_messages(text, style, to_ja)
+    if variant == "ja0":
+        return [{"role": "user", "content": ja_zero_en_ja(text, style) if to_ja else ja_zero_ja_en(text)}]
+    return [{"role": "user", "content": en_ja_prompt(text, style) if to_ja else ja_en_prompt(text)}]
 
 
 def clean(out):
@@ -82,8 +118,7 @@ def load_llm(name):
     model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.bfloat16, trust_remote_code=False)
     model.eval()
 
-    def run(prompt):
-        msgs = [{"role": "user", "content": prompt}]
+    def run(msgs):
         ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt")
         with torch.no_grad():
             gen = model.generate(ids, max_new_tokens=200, do_sample=False, repetition_penalty=1.05)
@@ -106,37 +141,41 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", default="qwen1.5b,qwen3b,fugumt")
     ap.add_argument("--out", default="results")
+    ap.add_argument("--sets", default="dev_en_ja,heldout_en_ja,dev_ja_en,heldout_ja_en")
+    ap.add_argument("--prompts", default="v1")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     sets = {}
-    for name in ["dev_en_ja", "heldout_en_ja", "dev_ja_en", "heldout_ja_en"]:
+    for name in a.sets.split(","):
         sets[name] = json.load(open(os.path.join(HERE, name + ".json"), encoding="utf-8"))["items"]
     results = {}
     for key in [k for k in a.models.split(",") if k and k != "none"]:
         kind, hf = MODELS[key]
         run = load_llm(hf) if kind == "llm" else load_mt(hf)
-        results[key] = {}
-        for set_name, items in sets.items():
-            to_ja = set_name.endswith("en_ja")
-            if kind == "mt" and not to_ja: continue
-            rows = []
-            for it in items:
-                src = it["en"] if to_ja else it["ja"]
-                style = it.get("style", "masculine")
-                t0 = time.time()
-                if kind == "mt": raw = run(src)
-                else: raw = run(en_ja_prompt(src, style) if to_ja else ja_en_prompt(src))
-                out = clean(raw)
-                rows.append({"id": it["id"], "cat": it.get("cat", ""), "style": style if to_ja else "",
-                             "src": src, "ref": it["ref"], "out": out, "raw": raw,
-                             "seconds": round(time.time() - t0, 1), "flags": checks(src, out, to_ja, style)})
-                print(key, it["id"], out, rows[-1]["flags"], flush=True)
-            results[key][set_name] = rows
+        for variant in a.prompts.split(","):
+          rkey = key if variant == "v1" else key + "/" + variant
+          results[rkey] = {}
+          for set_name, items in sets.items():
+              to_ja = set_name.endswith("en_ja")
+              if kind == "mt" and not to_ja: continue
+              rows = []
+              for it in items:
+                  src = it["en"] if to_ja else it["ja"]
+                  style = it.get("style", "masculine")
+                  t0 = time.time()
+                  if kind == "mt": raw = run(src)
+                  else: raw = run(build(variant, src, style, to_ja))
+                  out = clean(raw)
+                  rows.append({"id": it["id"], "cat": it.get("cat", ""), "style": style if to_ja else "",
+                               "src": src, "ref": it["ref"], "out": out, "raw": raw,
+                               "seconds": round(time.time() - t0, 1), "flags": checks(src, out, to_ja, style)})
+                  print(rkey, it["id"], out.replace("\n", " "), rows[-1]["flags"], flush=True)
+              results[rkey][set_name] = rows
         json.dump(results, open(os.path.join(a.out, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
     with open(os.path.join(a.out, "report.md"), "w", encoding="utf-8") as f:
         for key, by_set in results.items():
-            f.write(f"## {key} ({MODELS[key][1]})\n\n")
+            f.write(f"## {key} ({MODELS[key.split('/')[0]][1]})\n\n")
             for set_name, rows in by_set.items():
                 flagged = sum(1 for r in rows if r["flags"])
                 f.write(f"### {set_name}: {flagged}/{len(rows)} flagged by automatic checks\n\n")
