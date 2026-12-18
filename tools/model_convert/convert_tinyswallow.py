@@ -11,12 +11,18 @@ import os, sys
 from litert_torch.generative.examples.qwen import qwen
 from litert_torch.generative.utilities import converter
 from litert_torch.generative.utilities import export_config as export_config_lib
+from litert_torch.generative.layers import kv_cache as kv_utils
 
 ckpt, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 KV_CACHE = 2048
-# Mask built inside the model (as the converter's own CLI does by default): cache size = KV length.
-model = qwen.build_1_5b_model(ckpt, mask_cache_size=KV_CACHE)
+# Same export settings as Google's own published LiteRT-LM builds (gemma3, deepseek examples):
+# transposed KV cache and the attention mask passed in by the runtime. With the default
+# layout the runtime read the KV-head count (2) as the context length and refused any prompt.
+model = qwen.build_1_5b_model(ckpt)
+cfg = export_config_lib.ExportConfig()
+cfg.kvcache_layout = kv_utils.KV_LAYOUT_TRANSPOSED
+cfg.mask_as_input = True
 converter.convert_to_litert(
     model,
     output_path=out,
@@ -24,7 +30,7 @@ converter.convert_to_litert(
     # Our prompt is about 700 tokens; messages add up to a few hundred more.
     prefill_seq_len=[1024],
     kv_cache_max_len=KV_CACHE,
-    export_config=export_config_lib.ExportConfig(),
+    export_config=cfg,
     quantize="dynamic_int8",
     output_format="litertlm",
     hf_tokenizer_model_path=os.path.join(ckpt, "tokenizer.json"),
@@ -38,3 +44,4 @@ converter.convert_to_litert(
 print("files:", os.listdir(out))
 # v2: pinned torch 2.11 / torchao 0.17
 # v3: tensorflow-cpu for the TFLite schema
+# v4: transposed KV cache + mask as input (runtime saw a 2-token context before)

@@ -70,5 +70,5 @@ jobs:
       - name: Held-out test of the converted model
         run: |
           [ -d model ] || exit 0
-          pip install litert-lm-api
+          pip install "litert-lm-api==0.11.0"
           python tools/model_convert/run_litertlm_eval.py model/*.litertlm converted-results

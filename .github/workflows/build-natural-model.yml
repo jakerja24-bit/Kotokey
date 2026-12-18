@@ -48,10 +48,10 @@ jobs:
           stat -c %s "$f" > out/size.txt; sha256sum "$f" | cut -d' ' -f1 > out/sha256.txt
           cat out/size.txt out/sha256.txt
           rm -rf ckpt
+      # Gate: a file the runtime can't run is never published.
       - name: Test the converted file on the held-out sets
-        continue-on-error: true
         run: |
-          pip install litert-lm-api
+          pip install "litert-lm-api==0.11.0"
           python tools/model_convert/run_litertlm_eval.py "$MODEL" out/eval
       - name: Publish
         env:
