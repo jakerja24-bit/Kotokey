@@ -26,7 +26,15 @@ def text_of(m):
 
 def run(prompt):
     conv = engine.create_conversation(sampler_config=litert_lm.SamplerConfig(top_k=1, top_p=1.0, temperature=0.1))
-    return text_of(conv.send_message(prompt, max_output_tokens=300))
+    try:  # runtime 0.11 (the app's) has no per-message output cap; the 2048-token KV cache bounds it
+        return text_of(conv.send_message(prompt))
+    finally:
+        close = getattr(conv, "close", None) or getattr(conv, "__exit__", None)
+        if close:
+            try:
+                close() if close.__name__ == "close" else close(None, None, None)
+            except Exception:
+                pass
 
 
 rows_all = {}
