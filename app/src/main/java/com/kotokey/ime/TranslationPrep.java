@@ -47,8 +47,44 @@ public final class TranslationPrep {
             + "[\\x{FE0F}\\x{200D}\\x{1F3FB}-\\x{1F3FF}]*)+"
             + "|(?<![\\w])(?:[:;]-?[)(DPp]|<3|xD|XD|:'\\(|\\^\\^|\\^_\\^|\\(\\^\\^\\)|\\(笑\\)|（笑）)(?![\\w])");
 
+    /** Pictographic emoji runs (no text emoticons): what a model can invent on its own. */
+    private static final Pattern PICTOGRAPHS = Pattern.compile(
+            "(?:[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}][\\x{FE0F}\\x{200D}\\x{1F3FB}-\\x{1F3FF}]*)+");
+
+    /**
+     * Remove emojis the translation added that the source never had (a language model likes to
+     * decorate: "ramen tonight! 😎🍜"). Emojis the sender typed are kept.
+     */
+    static String dropInventedEmojis(String translated, String source) {
+        if (translated == null) return null;
+        Matcher m = PICTOGRAPHS.matcher(translated);
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        boolean changed = false;
+        while (m.find()) {
+            out.append(translated, last, m.start());
+            String run = m.group();
+            StringBuilder kept = new StringBuilder();
+            boolean keepModifiers = false;
+            for (int i = 0; i < run.length(); ) {
+                int cp = run.codePointAt(i);
+                String ch = new String(Character.toChars(cp));
+                boolean modifier = cp == 0xFE0F || cp == 0x200D || (cp >= 0x1F3FB && cp <= 0x1F3FF);
+                if (modifier) { if (keepModifiers) kept.append(ch); }
+                else { keepModifiers = source.contains(ch); if (keepModifiers) kept.append(ch); }
+                i += Character.charCount(cp);
+            }
+            if (kept.length() != run.length()) changed = true;
+            out.append(kept);
+            last = m.end();
+        }
+        if (!changed) return translated;
+        out.append(translated.substring(last));
+        return out.toString().replaceAll("[ \\t]{2,}", " ").replaceAll(" +([.!?,。！？、])", "$1").trim();
+    }
+
     /** Japanese laughter marks at a clause end: ｗｗｗ, www, 草. */
-    private static final Pattern JA_LAUGH = Pattern.compile("(?<=[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー！？!?。、 ])(?:[wｗ]{2,}|[wｗ](?=$|[。！？!?\\s])|草(?=$|[。！？!?\\s]))");
+    private static final Pattern JA_LAUGH = Pattern.compile("(?:^|(?<=[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー！？!?。、 ]))(?:[wｗ]{2,}|[wｗ](?=$|[。！？!?\\s])|草(?=$|[。！？!?\\s]))");
 
     /** English laughter words, which the model translates literally or not at all. */
     private static final Pattern EN_LAUGH = Pattern.compile(
@@ -97,7 +133,9 @@ public final class TranslationPrep {
         }
         String cleaned = clean.toString();
         boolean only = any && cleaned.trim().isEmpty();
-        return new Prepared(only ? text : cleaned, emojis, only);
+        // Emoji-only messages stay as typed; laughter-only ones ("草", "lol") become the other language's.
+        boolean laughter = only && SYMBOLS.matcher(text).replaceAll("").trim().length() > 0;
+        return new Prepared(only ? (laughter ? String.join("", emojis).trim() : text) : cleaned, emojis, only);
     }
 
     /** Put emojis back at the end of the matching sentence of the translation. */

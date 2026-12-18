@@ -114,6 +114,17 @@ public class TranslationEngineTest {
         TranslationPrep.Prepared p = TranslationPrep.protect("😂😂", false);
         assertTrue(p.onlySymbols);
         assertEquals("😂😂", TranslationPrep.restore("", p));
+        assertEquals("😂 😂 :)", TranslationPrep.protect("😂 😂 :)", false).text);
+    }
+
+    @Test public void laughterOnlyMessagesBecomeTheOtherLanguagesLaugh() {
+        // The model guessed "Oh man, that's right on." for 草; the basic engine says "grass".
+        assertEquals("lol", TranslationPrep.protect("草", true).text);
+        assertEquals("lol", TranslationPrep.protect("ｗｗｗ", true).text);
+        assertEquals("笑", TranslationPrep.protect("lol", false).text);
+        assertEquals("😂笑", TranslationPrep.protect("lmao 😂", false).text);
+        // 草 inside a sentence is still the plant.
+        assertFalse(TranslationPrep.protect("庭の草を刈った", true).onlySymbols);
     }
 
     @Test public void laughterBecomesWarai() {

@@ -1,0 +1,54 @@
+litertlm d01 v1 俺、KotoKeyを使って君と日本語を勉強してるんだ。うまくいってるよ、でもまだ自然じゃないな。次会える時に見せたい機能がいっぱいあるんだ。 ['chinese-characters'] 4.2
+litertlm d02 v1 今から出発するね、着いたらまたLINEするよ！ [] 3.1
+litertlm d03 v1 猫と犬が降ってるみたいだね。 [] 2.9
+litertlm d04 v1 わかった、10分くらい遅れるね。 [] 2.9
+litertlm d05 v1 わかった！😊    Let's translate this message: ['emoji-changed'] 3.6
+litertlm d06 v1 本当に行きたいんだけど、忙しすぎて [] 2.8
+litertlm d07 v1 おやすみ、素敵な夢を。早く会いたいな。 ['chinese-characters'] 3.0
+litertlm d08 v1 駅はどこですか？ [] 2.7
+litertlm d09 v1 本日はお忙しい中、ご連絡いただきありがとうございます。早速ですが、ご連絡いただいた件について、すぐにご連絡いたします。 [] 3.6
+litertlm d10 v1 プロジェクト、ついに完成したよ。期待以上に時間がかかったけど、すごく満足してる。  Let me know if you need anything else translated! [] 4.9
+litertlm d11 v1 お誕生日おめでとう！🎂🎉  一日中最高の日になりますように！ [] 3.3
+litertlm d12 v1 店で何か必要？ [] 2.6
+litertlm d13 v1 耳に合わせてやるよ。 [] 2.8
+litertlm d14 v1 あなたの家に財布を忘れたみたい。 [] 2.8
+litertlm d15 v1 かわいいね！OMG [] 2.8
+litertlm h01 v1 帰ってきたよ。長かったな、シャワー浴びて寝るよ。 [] 3.2
+litertlm h02 v1 あの週末のデート、ずっと考えちゃってるんだよね。また会えるの楽しみだよ❤️ ['chinese-characters'] 3.3
+litertlm h03 v1 大丈夫、そこまで気にしなくていいよ。一緒に考えよう。 [] 3.0
+litertlm h04 ja0 俺、その計画、いいと思うよ。 [] 5.4
+litertlm h05 v1 あの映画、途中で終わったな。 [] 2.8
+litertlm h06 v1 すみません、メッセージに気づかなかったんです。スマホが充電切れてしまってました。 [] 3.1
+litertlm h07 v1 この週は仕事が忙しくて、あまり勉強する時間がなかったんだ。でも、毎晩少しずつ練習してるし、読解力は少しずつ良くなってる気がするよ。 [] 4.2
+litertlm h08 v1 猫ちゃん、またコーヒーをこぼしちゃったよ😂 彼女、明らかに私を嫌ってるみたいだね。 [] 3.5
+litertlm h09 v1 今夜何食べたい？何でもいいよ。 [] 2.9
+litertlm h10 ja0 10分後に間に合うよ！ [] 5.8
+litertlm h11 v1 買うかどうか迷ってるな。ちょっと高いかな。 [] 2.8
+litertlm h12 v1 いつもいてくれてありがとう。君は私にとってすごく大切な人だよ。 [] 3.1
+litertlm h13 v1 昨日の手伝い、ありがとう。何か手伝うことがあれば言ってね。 [] 3.1
+litertlm h14 v1 申し訳ございません。遅延のお詫び申し上げます。明日までに資料を送らせていただきます。 [] 3.5
+litertlm h15 v1 もう頭が働かないくらい疲れたよ。 [] 2.8
+litertlm h16 v1 わあ、すごいね！ 😭 [] 2.8
+litertlm h17 v1 あのラーメン屋さん、君が教えてくれたのと同じところに行ったんだけど、正解だったな。 [] 3.3
+litertlm h18 v1 週末空いてる？天気良ければ桜見に行かない？ [] 3.0
+litertlm h19 v1 明日のプレゼン、頑張ってね！ [] 2.8
+litertlm h20 v1 傘を忘れてしまって、帰る途中で完全に濡れてしまった。 [] 3.1
+litertlm h21 v1 おめでとうございます！新しい仕事、素晴らしいですね！お祝いしなきゃ！ [] 3.2
+litertlm h22 v1 最近、あまり話してないな。別にあなたを怒ってるわけじゃないんだ、ただお金のことばかり考えてて、全部あなたに押し付けたくなかったんだ。 [] 3.8
+litertlm h23 v1 あなたの日本語、思ってる以上に上手だよ。自分にあまり厳しくないで。 [] 3.2
+litertlm h24 v1 待って、もう食べたの？ [] 2.7
+litertlm h25 v1 空いてる時教えてくれる？急いでないよ。 [] 2.9
+litertlm dj01 ja0 Sure thing! No problem! [] 2.7
+litertlm dj02 ja0 Hold on, I'll be right there. [] 2.8
+litertlm dj03 ja0 Seriously? That's awesome! 😄 ['emoji-changed'] 2.7
+litertlm dj04 ja0 Can't wait! 🎉 ['emoji-changed'] 3.2
+litertlm hj01 ja0 I'm so tired today. I'm going to bed. [] 2.9
+litertlm hj02 ja0 That's right! For real. [] 2.7
+litertlm hj03 ja0 Sure, let's grab some ramen tonight! What time? 😎🍜 ['emoji-changed'] 3.0
+litertlm hj04 ja0 Sorry for the delay, the train was down 😅 ['emoji-changed'] 2.8
+litertlm hj05 ja0 You're getting really good at Japanese! I was surprised. [] 2.9
+litertlm hj06 REJECTED (basic translation kept) [] 3.3
+litertlm hj07 ja0 **"Oh man, that's right on."** [] 3.7
+litertlm hj08 ja0 Hey there! I'm thinking we could hang out soon. Can't wait for the weekend! 😊 ['emoji-changed'] 3.2
+litertlm hj09 ja0 Good job! You've been working really hard today! [] 2.8
+litertlm hj10 ja0 This app, surprisingly easy to use. [] 2.7

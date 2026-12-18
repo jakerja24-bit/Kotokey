@@ -153,17 +153,42 @@ public final class TranslationPrompt {
      * The model's answer → the translation: first answer only, no labels or quotes. Returns null
      * when the answer is unusable (empty, wrong language, or much shorter than the source).
      */
+    private static final java.util.regex.Pattern SENTENCE = java.util.regex.Pattern.compile("[^。！？!?.\\n]+[。！？!?.:：]*\\s*|[。！？!?.\\n]+\\s*");
+
+    /** Drop every sentence after the first that talks about translating (the model's own chatter). */
+    static String dropMetaSentences(String text) {
+        java.util.regex.Matcher m = SENTENCE.matcher(text);
+        StringBuilder out = new StringBuilder();
+        boolean first = true;
+        while (m.find()) {
+            String piece = m.group();
+            if (!first && META.matcher(piece).find()) continue;
+            if (!piece.trim().isEmpty()) first = false;
+            out.append(piece);
+        }
+        return out.toString().trim();
+    }
+
     public static String clean(String answer, String source, boolean toJapanese) {
         if (answer == null) return null;
         String out = answer.trim().replaceAll("(?m)\\s*[(（](Translation|訳)[:：].*$", "").trim();
         // "Here's the translation:" and similar: use the next line, if there is one.
         boolean aboutTranslation = META.matcher(source).find() || source.contains("訳");
-        String first = out.split("\n", 2)[0];
-        if (!aboutTranslation && META.matcher(first).find()) out = out.contains("\n") ? out.split("\n", 2)[1].trim() : "";
+        String firstLine = out.split("\n", 2)[0];
+        java.util.regex.Matcher fs = SENTENCE.matcher(firstLine);
+        String first = fs.lookingAt() ? fs.group() : firstLine;   // a preamble is the first sentence
+        boolean preamble = META.matcher(first).find()
+                || (firstLine.trim().matches("(?s).*[:：]$") && META.matcher(firstLine).find());
+        if (!aboutTranslation && preamble) out = out.contains("\n") ? out.split("\n", 2)[1].trim() : "";
+        // A small model sometimes signs off: "…満足してる。 Let me know if you need anything else translated!"
+        if (!aboutTranslation) out = dropMetaSentences(out);
         if (!aboutTranslation && META.matcher(out.split("\n", 2)[0]).find()) return null;
         out = out.split("\\n\\s*(English|Japanese|英語|日本語)\\s*[:：]", 2)[0];
         out = out.replaceFirst("^(\\*\\*)?(Japanese|English|日本語|英語|訳)(\\*\\*)?\\s*[:：]\\s*(\\*\\*)?\\s*", "").trim();
 
+        out = out.replace("**", "").replace("__", "");   // Markdown emphasis
+        out = out.replaceAll("^[「\"'“]+|[」\"'”]+$", "").trim();
+        out = TranslationPrep.dropInventedEmojis(out, source);
         out = out.replaceAll("^[「\"'“]+|[」\"'”]+$", "").trim();
         if (out.isEmpty()) return null;
         boolean hasJapanese = Kana.isJapanese(out);

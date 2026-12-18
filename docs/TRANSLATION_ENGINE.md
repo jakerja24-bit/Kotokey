@@ -152,13 +152,68 @@ The model is converted to the phone format in CI (`.github/workflows/build-natur
 int8 weights, 2048-token context) and published as a release asset. The app downloads it from
 there, so no Hugging Face sign-in is needed.
 
-CONVERTED_RESULTS
+### The converted phone model (run 5)
+
+The first conversion was unusable: the runtime read the KV cache's head count (2) as the context
+length and refused every prompt. It is now exported with the layout Google's own LiteRT‑LM builds
+use (transposed KV cache, attention mask passed by the runtime). The file is 1.57 GB.
+
+Run 5 (`results/run5_converted_litertlm_runtime0.11.txt`) tested that file:
+- **Runtime:** LiteRT‑LM 0.11.0, the same version the app ships, on a CI machine's CPU.
+- **Policy:** the app's prompts and retry policy.
+- **Speed:** about 3 s per message. A phone's speed will differ.
+
+| Held-out set | good | OK | bad | basic translation kept |
+|---|---|---|---|---|
+| English → Japanese (25) | **10** | 12 | 3 | 0 |
+| Japanese → English (10) | **4** | 3 | 2 | 1 |
+
+Quality is close to the unconverted model (run 2: 12 / 9 / 4), so int8 conversion cost little.
+Examples from unseen messages:
+
+| English | Converted model |
+|---|---|
+| Work has been crazy this week, so I haven't had much time to study. I'm still practicing a little every night though, and I think my reading is getting better. | この週は仕事が忙しくて、あまり勉強する時間がなかったんだ。でも、毎晩少しずつ練習してるし、読解力は少しずつ良くなってる気がするよ。 |
+| I know I've been quiet lately. It's not that I'm upset with you, I've just been really stressed about money and didn't want to dump it all on you. | 最近、あまり話してないな。別にあなたを怒ってるわけじゃないんだ、ただお金のことばかり考えてて、全部あなたに押し付けたくなかったんだ。 |
+| Are you free this weekend? We could go see the cherry blossoms if the weather's nice. | 週末空いてる？天気良ければ桜見に行かない？ |
+| lmk when you're free, no rush | 空いてる時教えてくれる？急いでないよ。 |
+
+What went wrong:
+- **Wrong meaning (bad):**
+  - "ngl that movie was mid" → あの映画、途中で終わったな ("ended halfway").
+  - "running late, there in 10" → 10分後に間に合うよ ("I'll make it on time").
+  - "Wait, did you already eat? I was gonna bring food." lost its second sentence.
+- **Register not followed (OK, not good):**
+  - casual "omg congrats!!" came out as おめでとうございます…素晴らしいですね;
+  - the polite style came out casual.
+- **Small grammar slips:** 自分にあまり厳しくないで (should be 厳しくしないで), この週 (今週).
+- **Pronouns:** it still sometimes uses あなた/私 where 君/俺 or nothing fits better. It called
+  the user's cat 彼女.
+- **Japanese → English:** it made up content for 明日の夜、空いてる？ご飯行かない?
+  ("Sure, let's grab some ramen tonight!"), and it misread the slang 草 (lol).
+
+Fixed in the app after this run. Unit tests (`NaturalAnswerCleanupTest`) are built from these real outputs:
+- Sign-offs such as "Let me know if you need anything else translated!" are removed.
+- Markdown (`**…**`) is removed.
+- Emojis the model added that the sender never typed are removed. Typed ones are kept.
+- Messages under 3 characters skip the model.
+- Laughter-only messages map directly: 草/ｗｗｗ → "lol", "lol" → 笑.
+
+**Not yet verified:** the file has not been run on an actual phone. The runtime and file format
+match the app, but GPU/CPU loading on a real device, speed and memory still need testing there.
+If loading fails, the app keeps the basic translation and shows "✨ model error".
+
+Your example message from the top of this document is part of the dev set. It was used for
+choosing prompts, so it is not a fair test. The converted model translated it as:
+俺、KotoKeyを使って君と日本語を勉強してるんだ。うまくいってるよ、でもまだ自然じゃないな。次会える時に見せたい機能がいっぱいあるんだ。
+That is natural in tone, but "to text you" became "studying Japanese with you", and the
+unnecessary 俺 is still there.
 
 ## 5. Known limitations
 
-- **No small offline model reaches native-speaker quality.** In the tests above, the best
-  on-device candidate still got about half of the unseen English → Japanese messages wrong or
-  unnatural. Check important messages.
+- **No small offline model reaches native-speaker quality.** On unseen English → Japanese
+  messages, the converted phone model was good on 10 of 25, usable but off on 12, and wrong on 3.
+  Check important messages.
 - The rule layer only knows the idioms and slang in its list. New slang ("mid", "bruh", "lmk")
   passes through literally unless the natural model is installed, and even the models miss many.
 - Context is the current message only. KotoKey can't see the rest of the chat, so "it", "that"

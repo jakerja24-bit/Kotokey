@@ -30,7 +30,7 @@ final class TranslationModels {
     static void translateMessage(android.content.Context context, Translator translator, String text,
                                  boolean toJapanese, MessageDone done) {
         TranslationPrep.Prepared prepared = TranslationPrep.protect(text, !toJapanese);
-        if (prepared.onlySymbols) { done.accept(text, text); return; }
+        if (prepared.onlySymbols) { done.accept(prepared.text, prepared.text); return; }   // emojis as typed; "草" → "lol"
         String source = toJapanese ? TranslationPrep.normalizeEnglish(prepared.text)
                 : TranslationPrep.normalizeJapanese(prepared.text);
         translateLong(translator, source, toJapanese, result -> {

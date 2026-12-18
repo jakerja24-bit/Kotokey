@@ -51,7 +51,7 @@ for set_name in SETS:
         o, used, raw = None, None, ""
         for variant in E.policy(to_ja):
             raw = run(E.build(variant, src, style, to_ja)[0]["content"])
-            cand = E.clean(raw)
+            cand = E.clean(raw, src)
             if E.accept(cand, src, to_ja):
                 o, used = cand, variant
                 break

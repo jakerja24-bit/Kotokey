@@ -2160,6 +2160,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private void scheduleNatural(String source, boolean toJapanese, long version) {
         if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
         if (!NaturalModel.ready(this) || privateField) return;
+        // One- or two-character messages (草, ok, 👍) gain nothing from the model, which guesses at them.
+        if (source.replaceAll("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\s\\p{P}]", "").length() < 3) return;
         pendingNatural = () -> {
             if (version != requestVersion || privateField) return;
             if (natural == null) natural = new NaturalModel.Client(this);

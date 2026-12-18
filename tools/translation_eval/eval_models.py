@@ -115,15 +115,43 @@ def build(variant, text, style, to_ja):
     return [{"role": "user", "content": en_ja_prompt(text, style) if to_ja else ja_en_prompt(text)}]
 
 
-def clean(out):
-    """Mirror of TranslationPrompt.clean(): first answer only, no labels or quotes."""
+SENTENCE = re.compile(r"[^。！？!?.\n]+[。！？!?.:：]*\s*|[。！？!?.\n]+\s*")
+PICTO = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF][\uFE0F\u200D\U0001F3FB-\U0001F3FF]*")
+
+
+def drop_meta_sentences(text):
+    out, first = [], True
+    for piece in SENTENCE.findall(text):
+        if not first and META.search(piece):
+            continue
+        if piece.strip():
+            first = False
+        out.append(piece)
+    return "".join(out).strip()
+
+
+def drop_invented_emojis(out, src):
+    kept = PICTO.sub(lambda m: m.group() if m.group()[0] in src else "", out)
+    return re.sub(r" +([.!?,。！？、])", r"\1", re.sub(r"[ \t]{2,}", " ", kept)).strip() if kept != out else out
+
+
+def clean(out, src=""):
+    """Mirror of TranslationPrompt.clean(): first answer only, no labels, quotes, chatter or invented emojis."""
+    about = bool(META.search(src)) or "訳" in src
     out = re.sub(r"(?m)\s*[(（](Translation|訳)[:：].*$", "", out.strip()).strip()
-    if META.search(out.split("\n")[0]):
+    first_line = out.split("\n")[0]
+    m = SENTENCE.match(first_line)
+    first = m.group() if m else first_line
+    if not about and (META.search(first) or (re.search(r"[:：]\s*$", first_line) and META.search(first_line))):
         lines = [l for l in out.split("\n")[1:] if l.strip()]
         out = lines[0] if lines else ""
+    if not about:
+        out = drop_meta_sentences(out)
     out = re.split(r"\n\s*(English|Japanese)\s*:", out)[0]
     out = re.sub(r"^(\*\*)?(Japanese|English|日本語|英語|訳)(\*\*)?\s*[:：]\s*(\*\*)?\s*", "", out).strip()
-    return out.strip("「」\"' ")
+    out = out.replace("**", "").replace("__", "").strip("「」\"' “”")
+    out = drop_invented_emojis(out, src) if src else out
+    return out.strip("「」\"' “”")
 
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2764\uFE0F]")
@@ -198,7 +226,7 @@ def main():
                   t0 = time.time()
                   if kind == "mt": raw = run(src)
                   else: raw = run(build(variant, src, style, to_ja))
-                  out = clean(raw)
+                  out = clean(raw, src)
                   rows.append({"id": it["id"], "cat": it.get("cat", ""), "style": style if to_ja else "",
                                "src": src, "ref": it["ref"], "out": out, "raw": raw,
                                "seconds": round(time.time() - t0, 1), "flags": checks(src, out, to_ja, style)})
