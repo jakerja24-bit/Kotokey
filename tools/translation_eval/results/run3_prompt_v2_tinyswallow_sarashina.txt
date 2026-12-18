@@ -1,0 +1,108 @@
+tinyswallow d01 あー、10分くらい遅れるね。 []
+tinyswallow d02 今すぐ出発するね、着いたらテキストするよ。 []
+tinyswallow d03 雨がひどいね。 []
+tinyswallow d04 すみません、10分くらい遅れますね。 []
+tinyswallow d05 わー、そんなに面白いの？ []
+tinyswallow d06 行きたい気持ちはあるんだけど、忙しくて無理かも。 []
+tinyswallow d07 おやすみなさい、良い夢を。早く会いたいな。 ['chinese-characters']
+tinyswallow d08 駅はどこですか？ []
+tinyswallow d09 本日はお忙しいところ恐れ入りますが、ご回答いただけますと幸いです。 []
+tinyswallow d10 プロジェクトをやっと完成させたよ。期待していたよりもずっと時間がかかったけど、すごく満足してる。 []
+tinyswallow d11 お誕生日おめでとう！🎉🎂  一日中最高の日になりますように！ []
+tinyswallow d12 店に着いたんだけど、何か必要なものある？ []
+tinyswallow d13 I'll play it by ear. ['no-japanese']
+tinyswallow d14 申し訳ない、あなたのところに財布を置き忘れたかもしれません。 []
+tinyswallow d15 可愛いね！ []
+tinyswallow h01 家に着いたばかりだよ。長かったな、シャワー浴びて寝るね。 []
+tinyswallow h02 あの週末のデート、ずっと考えちゃってるんだよね。また会えるの楽しみだよ❤️ ['chinese-characters']
+tinyswallow h03 大丈夫、そこまで気にならないよ。一緒に考えよう！ []
+tinyswallow h04 いいね！ []
+tinyswallow h05 あの映画、途中だったな。 []
+tinyswallow h06 すみません、メッセージを見逃してしまいました。私の電話がつながらなかったんです。 []
+tinyswallow h07 週があっという間に過ぎて、仕事も忙しくてあまり勉強する時間がなかったんだ。でも、毎晩少しずつ練習してるし、読解力は上がってる気がするよ。 []
+tinyswallow h08 猫ちゃん、またコーヒーをこぼしちゃった😂彼女、明らかに私を嫌ってるみたいだね。 []
+tinyswallow h09 今夜何食べたい？何でもいいよ。 []
+tinyswallow h10 ごめん、10分くらい遅れる。 []
+tinyswallow h11 あの、ちょっと迷ってるんだ。高いよね。 []
+tinyswallow h12 いつも支えてくれてありがとう。君は私にとって本当に大切な人だよ。 []
+tinyswallow h13 昨日の手伝い、ありがとう。何かできることがあれば言ってくださいね。 []
+tinyswallow h14 明日までに資料を送付いたします。 []
+tinyswallow h15 お疲れ様、頭も働かないよ。 []
+tinyswallow h16 わあ、すごいね！ 😭 []
+tinyswallow h17 あのラーメン屋さん、君が教えてくれたところ行ったんだけど、正解だった！ []
+tinyswallow h18 週末空いてる？天気良ければ桜見に行かない？ []
+tinyswallow h19 明日のプレゼン、頑張ってください！ []
+tinyswallow h20 傘を忘れてしまい、家に帰る途中で完全に濡れてしまった。 []
+tinyswallow h21 おめでとうございます！新しい仕事、祝いましょうね！ []
+tinyswallow h22 最近静かだったのは知ってるよ。別にあなたを怒ってるわけじゃないんだ。ただ、お金のこととかでストレス溜まってて、全部話すのが面倒だったんだ。 []
+tinyswallow h23 あなたの日本語、思ってる以上に上手いよ。自分に厳しすぎないで。 []
+tinyswallow h24 待って、もう食べた？ []
+tinyswallow h25 ごめん、10分くらい遅れる。 []
+tinyswallow dj01 Thanks! []
+tinyswallow dj02 Let's go get food sometime! []
+tinyswallow dj03 Let's go get food sometime! []
+tinyswallow dj04 楽しみにしてるね！ []
+tinyswallow hj01 I'm so tired today. I'm going to bed. []
+tinyswallow hj02 Right?! []
+tinyswallow hj03 Let's go get food sometime! []
+tinyswallow hj04 Sorry for being late, the train was down 😠 ['emoji-changed']
+tinyswallow hj05 Let's go get food sometime! []
+tinyswallow hj06 Let's go get food sometime! []
+tinyswallow hj07 lol []
+tinyswallow hj08 Let's meet soon! []
+tinyswallow hj09 Let's go get food sometime! []
+tinyswallow hj10 Let's go get food sometime! []
+sarashina1b d01 疲れたから、もう寝るよ。
+sarashina1b d02 疲れたから、もう寝るよ。
+sarashina1b d03 疲れたから、もう寝るよ。
+sarashina1b d04 疲れたから、もう寝るよ。
+sarashina1b d05 疲れたから、もう寝るよ。
+sarashina1b d06 疲れたから、もう寝るよ。
+sarashina1b d07 おやすみ、また明日！ []
+sarashina1b d08 疲れたので、もう寝ますね。
+sarashina1b d09 本日は疲れておりますため、これで失礼いたします。
+sarashina1b d10 疲れたから、もう寝るよ。
+sarashina1b d11 疲れたから、もう寝るよ。
+sarashina1b d12 疲れたから、もう寝るよ。
+sarashina1b d13 疲れたから、もう寝るよ。
+sarashina1b d14 疲れたから、もう寝る。
+sarashina1b d15 疲れたからもう寝るね！
+sarashina1b h01 疲れたから、もう寝るよ。
+sarashina1b h02 私、疲れてしまったから、もう寝るね。おやすみ。
+sarashina1b h03 疲れたから、もう寝るよ。
+sarashina1b h04 疲れたから、もう寝るよ。
+sarashina1b h05 疲れたから、もう寝るよ。
+sarashina1b h06 疲れたから、もう寝るよ。
+sarashina1b h07 疲れたから、もう寝るよ。
+sarashina1b h08 疲れたから、もう寝るよ。
+sarashina1b h09 疲れたから、もう寝るよ。
+sarashina1b h10 疲れたから、もう寝るよ。
+sarashina1b h11 疲れたから、もう寝るよ。
+sarashina1b h12 私、疲れてしまったから、もう寝るわね。おやすみ。
+sarashina1b h13 疲れたので、もう寝ますね。
+sarashina1b h14 本日は疲れておりますため、これで失礼いたします。
+sarashina1b h15 疲れたから、もう寝るよ。
+sarashina1b h16 疲れたから、もう寝るよ。
+sarashina1b h17 疲れたから、もう寝るよ。
+sarashina1b h18 疲れたから、もう寝るよ。
+sarashina1b h19 疲れたから、もう寝るよ。
+sarashina1b h20 疲れたから、もう寝る。
+sarashina1b h21 疲れたからもう寝るね！
+sarashina1b h22 疲れたから、もう寝るよ。
+sarashina1b h23 疲れたから、もう寝るよ。
+sarashina1b h24 疲れたから、もう寝るよ。
+sarashina1b h25 疲れたから、もう寝るよ。
+sarashina1b dj01 疲れたからもう寝るね。 []
+sarashina1b dj02 1. 疲れたからもう寝るね → I'm really exhausted, so I think it's time to hit the hay. []
+sarashina1b dj03 That's right! Let's grab some food and talk later. []
+sarashina1b dj04 1. 疲れたからもう寝るね → I'm really exhausted and I think it's time to hit the hay. []
+sarashina1b hj01 I'm really exhausted today, so let's just chill and not worry about it until tomorrow. []
+sarashina1b hj02 That's right! Definitely! []
+sarashina1b hj03 I'm really exhausted after all this work, so let's grab some dinner tonight instead. What do you say? []
+sarashina1b hj04 1. Japanese: 疲れたからもう寝るね ['emoji-changed']
+sarashina1b hj05 疲れたからもう寝るね。 []
+sarashina1b hj06 1. 疲れたからもう寝るね。（I'm tired, so I'm going to bed.） []
+sarashina1b hj07 So, I'm feeling really drained after this long day. I think it's time to hit the hay. 草, let's make sure to catch up soon! []
+sarashina1b hj08 I'm feeling tired today, so let's grab a coffee and catch up before bed. How about we do this later this week? []
+sarashina1b hj09 疲れたからもう寝るね。 []
+sarashina1b hj10 1. Japanese: 疲れたからもう寝るね []

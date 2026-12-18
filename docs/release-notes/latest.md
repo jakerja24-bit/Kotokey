@@ -1,6 +1,6 @@
-# KotoKey v0.10.0 — More natural translations
+# KotoKey v0.10.1 — More natural translations
 
-versionCode 21 · installs over v0.9.x (no need to uninstall).
+versionCode 22 · installs over v0.9.x and the first v0.10 test build (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 

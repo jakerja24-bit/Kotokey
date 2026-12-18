@@ -65,8 +65,9 @@ sentence ML Kit misunderstood. Phrases that aren't in its list still go through 
 
 ## 3. The optional natural-translation model
 
-A small open language model, run fully offline with Google's LiteRT-LM runtime:
-- It's downloaded once from Hugging Face in Settings → Natural translation model.
+TinySwallow‑1.5B‑Instruct, a small open model trained for Japanese, run fully offline with
+Google's LiteRT-LM runtime:
+- It's downloaded once in Settings → Natural translation model (about 1.6 GB, from this project's releases).
 - It runs inside KotoKey, in its own `:llm` process, so a crash or out-of-memory kill can't take
   the keyboard down.
 - It needs Android 12+ and a 64-bit phone. About 6 GB of RAM is recommended.
@@ -122,7 +123,36 @@ What went wrong:
 The ML Kit baseline can't be run off-device, so it isn't in the table. The example at the top
 shows what it does with casual messages.
 
-RESULTS_RUN2
+### Japanese-specialised models (runs 2–4)
+
+The Qwen results led to testing two small models trained specifically for Japanese:
+
+| Model | Licence | EN→JA held-out good / OK / bad (25) | Notes |
+|---|---|---|---|
+| **TinySwallow‑1.5B‑Instruct** (Sakana AI) | Apache‑2.0 | **12 / 9 / 4** | Much more natural Japanese than Qwen: 今夜何食べたい？何でもいいよ。/ 週末空いてる？天気良ければ桜見に行かない？ / 明日のプレゼン、頑張ってね！ |
+| Sarashina2.2‑1B‑Instruct (SB Intuitions) | — | unusable | Repeated the first prompt example for almost every message. |
+
+TinySwallow's failures:
+- It sometimes returned the English unchanged: 4 of the 15 dev messages, including the example at the top, and 1 of 25 held-out. The app rejects these.
+- It translated some slang and idioms wrongly: "mid" → 途中, "dead tired" → お疲れ様, "bruh that's wild" → すごいね.
+- In Japanese → English, the few-shot prompt often made it reply about translating ("Sure thing! Here's the translation:") instead of translating.
+
+**Prompt format** (chosen on the dev sets only):
+- Adding a closing instruction ("write only the Japanese") made it *copy the prompt's examples*: run 3, `results/run3_*`. Reverted.
+- Run 4 (`results/run4_*`) compared three formats on the dev sets:
+  - few-shot (v1): best wording, but returns English on 4/15 messages;
+  - Japanese instruction without examples (ja0): always Japanese, a bit looser (it took 猫と犬が降ってる literally, and once used ぜ);
+  - examples as chat turns: worst; it copied examples and added "(Translation: …)".
+- **App policy:**
+  - English → Japanese: try v1 first; if the answer is rejected, retry once with ja0.
+  - Japanese → English: ja0, which was right on all 4 dev messages.
+  - If both fail, the basic translation stays.
+
+The model is converted to the phone format in CI (`.github/workflows/build-natural-model.yml`:
+int8 weights, 2048-token context) and published as a release asset. The app downloads it from
+there, so no Hugging Face sign-in is needed.
+
+CONVERTED_RESULTS
 
 ## 5. Known limitations
 
