@@ -63,8 +63,12 @@ public final class TranslationPrompt {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    /** Which prompt format the app uses ("v1" few-shot, or "ja0" Japanese instruction); set in the JSON. */
+    String variant() { return root.optString("app_prompt", "v1"); }
+
     /** English → Japanese prompt in the given style (a key of {@link JapaneseStyle#KEYS}). */
     public String englishToJapanese(String text, String style) {
+        if (variant().equals("ja0")) return japaneseInstruction("ja_instruction_en_ja", text, style);
         try {
             JSONObject styles = root.getJSONObject("styles");
             JSONObject s = styles.has(style) ? styles.getJSONObject(style) : styles.getJSONObject("masculine");
@@ -78,8 +82,7 @@ public final class TranslationPrompt {
                 b.append("English: ").append(pair.getString(0)).append('\n')
                  .append("Japanese: ").append(pair.getString(1)).append("\n\n");
             }
-            b.append("English: ").append(text.trim()).append('\n')
-             .append(root.optString("en_ja_final", "")).append("\nJapanese:");
+            b.append("English: ").append(text.trim()).append("\nJapanese:");
             return b.toString();
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -88,6 +91,7 @@ public final class TranslationPrompt {
 
     /** Japanese → English prompt. */
     public String japaneseToEnglish(String text) {
+        if (variant().equals("ja0")) return japaneseInstruction("ja_instruction_ja_en", text, null);
         try {
             StringBuilder b = new StringBuilder("You translate Japanese text messages into English.\n\n");
             JSONArray rules = root.getJSONArray("ja_en_rules");
@@ -99,8 +103,26 @@ public final class TranslationPrompt {
                 b.append("Japanese: ").append(pair.getString(0)).append('\n')
                  .append("English: ").append(pair.getString(1)).append("\n\n");
             }
-            b.append("Japanese: ").append(text.trim()).append('\n')
-             .append(root.optString("ja_en_final", "")).append("\nEnglish:");
+            b.append("Japanese: ").append(text.trim()).append("\nEnglish:");
+            return b.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The "ja0" format: instructions in Japanese, no examples (small models copy examples). */
+    private String japaneseInstruction(String key, String text, String style) {
+        try {
+            StringBuilder b = new StringBuilder();
+            JSONArray lines = root.getJSONArray(key);
+            for (int i = 0; i < lines.length(); i++) b.append(lines.getString(i)).append('\n');
+            if (style != null) {
+                JSONObject styles = root.getJSONObject("ja_style");
+                b.append("- 文体：").append(styles.optString(style, styles.getString("masculine"))).append('\n');
+                b.append("\n英語：").append(text.trim());
+            } else {
+                b.append("\n日本語：").append(text.trim());
+            }
             return b.toString();
         } catch (Exception e) {
             throw new IllegalStateException(e);

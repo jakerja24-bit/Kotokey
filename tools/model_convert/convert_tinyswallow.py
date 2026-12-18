@@ -22,7 +22,7 @@ converter.convert_to_litert(
     output_path=out,
     output_name_prefix="kotokey_tinyswallow_1.5b",
     # Our prompt is about 700 tokens; messages add up to a few hundred more.
-    prefill_seq_len=[256, 1024],
+    prefill_seq_len=[1024],
     kv_cache_max_len=KV_CACHE,
     export_config=export_config_lib.ExportConfig(),
     quantize="dynamic_int8",

@@ -223,7 +223,7 @@ public class TranslationEngineTest {
         for (String style : JapaneseStyle.KEYS) {
             String text = p.englishToJapanese("See you tomorrow!", style);
             assertTrue(style, text.contains("English: See you tomorrow!\n"));
-            assertTrue(style, text.endsWith("Do not repeat the English.)\nJapanese:"));
+            assertTrue(style, text.endsWith("\nJapanese:") || text.endsWith("英語：See you tomorrow!"));
             assertTrue(style, text.contains("feminine"));
         }
         assertTrue(p.japaneseToEnglish("またね").contains("Japanese: またね\n"));
