@@ -47,3 +47,4 @@ print("files:", os.listdir(out))
 # v4: transposed KV cache + mask as input (runtime saw a 2-token context before)
 # v5: EGL for the 0.11 test runtime
 # v6: eval script fixed for runtime 0.11
+# v7: apt-get update before EGL
