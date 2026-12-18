@@ -15,7 +15,33 @@ import java.nio.charset.StandardCharsets;
 public final class TranslationPrompt {
     private final JSONObject root;
 
-    TranslationPrompt(String json) throws Exception { root = new JSONObject(json); }
+    /** Every example answer in the prompt: small models sometimes copy one instead of translating. */
+    private final java.util.Set<String> exampleAnswers = new java.util.HashSet<>();
+    private final java.util.Set<String> exampleInputs = new java.util.HashSet<>();
+
+    TranslationPrompt(String json) throws Exception {
+        root = new JSONObject(json);
+        JSONObject styles = root.getJSONObject("styles");
+        for (java.util.Iterator<String> it = styles.keys(); it.hasNext(); ) {
+            JSONArray ex = styles.getJSONObject(it.next()).getJSONArray("examples");
+            for (int i = 0; i < ex.length(); i++) {
+                exampleInputs.add(norm(ex.getJSONArray(i).getString(0)));
+                exampleAnswers.add(norm(ex.getJSONArray(i).getString(1)));
+            }
+        }
+        JSONArray ex = root.getJSONArray("ja_en_examples");
+        for (int i = 0; i < ex.length(); i++) {
+            exampleInputs.add(norm(ex.getJSONArray(i).getString(0)));
+            exampleAnswers.add(norm(ex.getJSONArray(i).getString(1)));
+        }
+    }
+
+    private static String norm(String s) { return s.replaceAll("[\\s。、！？!?.,]", ""); }
+
+    /** True when the answer is one of the prompt's own examples (and the source wasn't). */
+    public boolean copiedExample(String answer, String source) {
+        return answer != null && exampleAnswers.contains(norm(answer)) && !exampleInputs.contains(norm(source));
+    }
 
     private static TranslationPrompt cached;
 

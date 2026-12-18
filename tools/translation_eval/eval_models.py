@@ -17,6 +17,8 @@ MODELS = {
     "qwen1.5b": ("llm", "Qwen/Qwen2.5-1.5B-Instruct"),   # ships as an optional on-device pack (LiteRT-LM)
     "qwen3b":   ("llm", "Qwen/Qwen2.5-3B-Instruct"),     # reference: is a bigger model worth it?
     "fugumt":   ("mt",  "staka/fugumt-en-ja"),           # dedicated EN→JA translation model (Marian)
+    "tinyswallow": ("llm", "SakanaAI/TinySwallow-1.5B-Instruct"),        # Japanese-specialised, Qwen2.5 architecture
+    "sarashina1b": ("llm", "sbintuitions/sarashina2.2-1b-instruct-v0.1"), # Japanese-specialised 1B
 }
 
 
@@ -71,7 +73,7 @@ def load_llm(name):
     from transformers import AutoModelForCausalLM, AutoTokenizer
     import torch
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.bfloat16, trust_remote_code=False)
     model.eval()
 
     def run(prompt):
@@ -104,7 +106,7 @@ def main():
     for name in ["dev_en_ja", "heldout_en_ja", "dev_ja_en", "heldout_ja_en"]:
         sets[name] = json.load(open(os.path.join(HERE, name + ".json"), encoding="utf-8"))["items"]
     results = {}
-    for key in a.models.split(","):
+    for key in [k for k in a.models.split(",") if k and k != "none"]:
         kind, hf = MODELS[key]
         run = load_llm(hf) if kind == "llm" else load_mt(hf)
         results[key] = {}

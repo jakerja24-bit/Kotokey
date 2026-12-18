@@ -1,10 +1,16 @@
 package com.kotokey.ime
 
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The downloadable natural-translation model, run with Google's LiteRT-LM runtime.
@@ -56,7 +62,20 @@ object LocalLlm {
             ConversationConfig(samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1))
         )
         try {
-            return conversation.sendMessage(prompt).toString()
+            val answer = StringBuilder()
+            var failure: Throwable? = null
+            val done = CountDownLatch(1)
+            conversation.sendMessageAsync(
+                Contents.of(listOf<Content>(Content.Text(prompt))),
+                object : MessageCallback {
+                    override fun onMessage(message: Message) { answer.append(message.toString()) }
+                    override fun onDone() { done.countDown() }
+                    override fun onError(throwable: Throwable) { failure = throwable; done.countDown() }
+                },
+            )
+            if (!done.await(90, TimeUnit.SECONDS)) throw RuntimeException("The model took too long")
+            failure?.let { throw it }
+            return answer.toString()
         } finally {
             try { conversation.close() } catch (_: Throwable) {}
         }

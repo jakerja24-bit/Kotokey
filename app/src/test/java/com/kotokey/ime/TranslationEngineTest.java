@@ -245,6 +245,14 @@ public class TranslationEngineTest {
         }
     }
 
+    @Test public void copiedPromptExamplesAreRejected() throws Exception {
+        TranslationPrompt p = prompt();
+        // The 1.5B model answered the user's example message with this prompt example (eval run 1, d01).
+        assertTrue(p.copiedExample("ごめん、10分くらい遅れる。", "I'm using it to text you and help me learn Japanese."));
+        assertFalse(p.copiedExample("ごめん、10分くらい遅れる。", "Sorry, I'm running about 10 minutes late."));
+        assertFalse(p.copiedExample("また明日ね！", "See you tomorrow!"));
+    }
+
     @Test public void cleaningTheModelAnswer() {
         assertEquals("また明日ね！", TranslationPrompt.clean(" Japanese: 「また明日ね！」\nEnglish: next", "See you tomorrow!", true));
         assertNull(TranslationPrompt.clean("See you tomorrow!", "See you tomorrow!", true));          // not Japanese

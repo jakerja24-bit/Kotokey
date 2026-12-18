@@ -193,6 +193,13 @@ public final class JapaneseStyle {
 
     // ----- No feminine endings ----------------------------------------------------------------
 
+    /** {@link #noFeminine} for every sentence of a text. */
+    static String noFeminineText(String text, String style) {
+        StringBuilder out = new StringBuilder();
+        for (String[] sentence : sentences(text)) out.append(noFeminine(sentence[0], style)).append(sentence[1]);
+        return out.toString();
+    }
+
     /** Feminine sentence endings are not used unless a style asks for them (none does). */
     static String noFeminine(String s, String style) {
         boolean masculine = style.equals("masculine");

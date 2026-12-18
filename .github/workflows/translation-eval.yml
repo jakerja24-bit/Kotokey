@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Comma-separated: qwen1.5b, qwen3b, fugumt"
+        description: "Comma-separated: qwen1.5b, qwen3b, fugumt, tinyswallow, sarashina1b (or none)"
         default: "qwen1.5b,qwen3b,fugumt"
 
 jobs:
@@ -27,8 +27,14 @@ jobs:
         run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
           pip install "transformers==4.46.3" sentencepiece sacremoses accelerate
+      - name: List ready-made on-device (LiteRT) models
+        run: |
+          curl -s "https://huggingface.co/api/models?author=litert-community&limit=300" | python -c "import json,sys; [print(m['id']) for m in json.load(sys.stdin)]"
+          for m in litert-community/Qwen2.5-3B-Instruct litert-community/Qwen2.5-1.5B-Instruct; do
+            echo "== $m"; curl -s "https://huggingface.co/api/models/$m" | python -c "import json,sys; d=json.load(sys.stdin); print(d.get('gated'), [ (s['rfilename']) for s in d.get('siblings',[])])"
+          done
       - name: Translate the test sets
-        run: python tools/translation_eval/eval_models.py --models "${{ inputs.models || 'qwen1.5b,qwen3b,fugumt' }}" --out eval-results
+        run: python tools/translation_eval/eval_models.py --models "${{ inputs.models || 'tinyswallow,sarashina1b' }}" --out eval-results
       - uses: actions/upload-artifact@v4
         if: always()
         with:

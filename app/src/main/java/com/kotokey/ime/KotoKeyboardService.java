@@ -2138,8 +2138,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             final String key = naturalKey(source, toJapanese);
             final String style = JapaneseStyle.current(this);
             String prompt;
+            final TranslationPrompt tp;
             try {
-                TranslationPrompt tp = TranslationPrompt.get(this);
+                tp = TranslationPrompt.get(this);
                 prompt = toJapanese ? tp.englishToJapanese(source, style) : tp.japaneseToEnglish(source);
             } catch (RuntimeException e) {
                 naturalState = "prompt missing"; updateTranslationBar(); return;
@@ -2148,7 +2149,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             updateTranslationBar();
             natural.generate(prompt, (text, error, info) -> {
                 String clean = error == null ? TranslationPrompt.clean(text, source, toJapanese) : null;
-                if (clean != null && toJapanese) clean = JapaneseStyle.noFeminine(clean, style);
+                if (tp.copiedExample(clean, source)) clean = null;
+                if (clean != null && toJapanese) clean = JapaneseStyle.noFeminineText(clean, style);
                 if (clean != null) aiTranslations.put(key, clean);
                 else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer: " + text);
                 if (version != requestVersion || smartTranslation) return;
