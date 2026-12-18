@@ -10,17 +10,21 @@ Usage: python convert_tinyswallow.py <checkpoint_dir> <output_dir>
 import os, sys
 from litert_torch.generative.examples.qwen import qwen
 from litert_torch.generative.utilities import converter
+from litert_torch.generative.utilities import export_config as export_config_lib
 
 ckpt, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
-model = qwen.build_1_5b_model(ckpt)
+KV_CACHE = 2048
+# Mask built inside the model (as the converter's own CLI does by default): cache size = KV length.
+model = qwen.build_1_5b_model(ckpt, mask_cache_size=KV_CACHE)
 converter.convert_to_litert(
     model,
     output_path=out,
     output_name_prefix="kotokey_tinyswallow_1.5b",
     # Our prompt is about 700 tokens; messages add up to a few hundred more.
     prefill_seq_len=[256, 1024],
-    kv_cache_max_len=2048,
+    kv_cache_max_len=KV_CACHE,
+    export_config=export_config_lib.ExportConfig(),
     quantize="dynamic_int8",
     output_format="litertlm",
     hf_tokenizer_model_path=os.path.join(ckpt, "tokenizer.json"),
