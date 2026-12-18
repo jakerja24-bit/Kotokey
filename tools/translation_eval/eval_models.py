@@ -29,7 +29,7 @@ def en_ja_prompt(text, style):
     lines += ["", "Style: " + s["desc"], "", "Examples:"]
     for en, ja in s["examples"]:
         lines += ["English: " + en, "Japanese: " + ja, ""]
-    lines += ["English: " + text.strip(), "Japanese:"]
+    lines += ["English: " + text.strip(), PROMPT["en_ja_final"], "Japanese:"]
     return "\n".join(lines)
 
 
@@ -39,13 +39,19 @@ def ja_en_prompt(text):
     lines += ["", "Examples:"]
     for ja, en in PROMPT["ja_en_examples"]:
         lines += ["Japanese: " + ja, "English: " + en, ""]
-    lines += ["Japanese: " + text.strip(), "English:"]
+    lines += ["Japanese: " + text.strip(), PROMPT["ja_en_final"], "English:"]
     return "\n".join(lines)
+
+
+META = re.compile(r"(?i)here'?s the translation|here is the translation|please provide|provide the (japanese|english)|translat(e|ion|ing)|i need more context|let me know|翻訳")
 
 
 def clean(out):
     """Mirror of TranslationPrompt.clean(): first answer only, no labels or quotes."""
     out = out.strip()
+    if META.search(out.split("\n")[0]):
+        lines = [l for l in out.split("\n")[1:] if l.strip()]
+        out = lines[0] if lines else ""
     out = re.split(r"\n\s*(English|Japanese)\s*:", out)[0]
     out = re.sub(r"^(Japanese|English)\s*:\s*", "", out).strip()
     return out.strip("「」\"' ")

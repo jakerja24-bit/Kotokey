@@ -78,7 +78,8 @@ public final class TranslationPrompt {
                 b.append("English: ").append(pair.getString(0)).append('\n')
                  .append("Japanese: ").append(pair.getString(1)).append("\n\n");
             }
-            b.append("English: ").append(text.trim()).append("\nJapanese:");
+            b.append("English: ").append(text.trim()).append('\n')
+             .append(root.optString("en_ja_final", "")).append("\nJapanese:");
             return b.toString();
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -98,12 +99,17 @@ public final class TranslationPrompt {
                 b.append("Japanese: ").append(pair.getString(0)).append('\n')
                  .append("English: ").append(pair.getString(1)).append("\n\n");
             }
-            b.append("Japanese: ").append(text.trim()).append("\nEnglish:");
+            b.append("Japanese: ").append(text.trim()).append('\n')
+             .append(root.optString("ja_en_final", "")).append("\nEnglish:");
             return b.toString();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
+
+    private static final java.util.regex.Pattern META = java.util.regex.Pattern.compile(
+            "(?i)here'?s the translation|here is the translation|please provide|provide the (japanese|english)"
+            + "|translat(e|ion|ing)|i need more context|let me know how|翻訳");
 
     /**
      * The model's answer → the translation: first answer only, no labels or quotes. Returns null
@@ -112,6 +118,11 @@ public final class TranslationPrompt {
     public static String clean(String answer, String source, boolean toJapanese) {
         if (answer == null) return null;
         String out = answer.trim();
+        // "Here's the translation:" and similar: use the next line, if there is one.
+        boolean aboutTranslation = META.matcher(source).find() || source.contains("訳");
+        String first = out.split("\n", 2)[0];
+        if (!aboutTranslation && META.matcher(first).find()) out = out.contains("\n") ? out.split("\n", 2)[1].trim() : "";
+        if (!aboutTranslation && META.matcher(out.split("\n", 2)[0]).find()) return null;
         out = out.split("\\n\\s*(English|Japanese|英語|日本語)\\s*[:：]", 2)[0];
         out = out.replaceFirst("^(Japanese|English|日本語|英語)\\s*[:：]\\s*", "").trim();
         out = out.replaceAll("^[「\"'“]+|[」\"'”]+$", "").trim();

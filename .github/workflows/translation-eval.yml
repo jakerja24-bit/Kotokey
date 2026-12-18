@@ -26,7 +26,7 @@ jobs:
       - name: Install CPU inference libraries
         run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
-          pip install "transformers==4.46.3" sentencepiece sacremoses accelerate
+          pip install "transformers==4.46.3" sentencepiece sacremoses accelerate protobuf tiktoken
       - name: List ready-made on-device (LiteRT) models
         run: |
           curl -s "https://huggingface.co/api/models?author=litert-community&limit=300" | python -c "import json,sys; [print(m['id']) for m in json.load(sys.stdin)]"

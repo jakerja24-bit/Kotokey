@@ -15,55 +15,127 @@
     "masculine": {
       "desc": "Natural casual Japanese from a man to a friend or partner: plain forms, relaxed endings like よ, な or んだ used sparingly. Use 俺 only when a pronoun is really needed, and 君 or the person's name for 'you' only when needed.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "疲れたから、もう寝るよ。"],
-        ["Did you eat yet?", "もうご飯食べた？"],
-        ["That movie was really fun. Let's go again next week!", "あの映画、めっちゃ面白かったな。来週また行こう！"],
-        ["Sorry, I'm running about 10 minutes late.", "ごめん、10分くらい遅れる。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "疲れたから、もう寝るよ。"
+        ],
+        [
+          "Did you eat yet?",
+          "もうご飯食べた？"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画、めっちゃ面白かったな。来週また行こう！"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "ごめん、10分くらい遅れる。"
+        ]
       ]
     },
     "neutral": {
       "desc": "Plain, everyday casual Japanese that doesn't sound male or female: plain forms, no 俺, 僕 or あたし (use 私 only if a pronoun is needed), few sentence-final particles.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "疲れたから、もう寝る。"],
-        ["Did you eat yet?", "もうご飯食べた？"],
-        ["That movie was really fun. Let's go again next week!", "あの映画、本当に面白かった。来週また行こう。"],
-        ["Sorry, I'm running about 10 minutes late.", "ごめん、10分くらい遅れる。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "疲れたから、もう寝る。"
+        ],
+        [
+          "Did you eat yet?",
+          "もうご飯食べた？"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画、本当に面白かった。来週また行こう。"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "ごめん、10分くらい遅れる。"
+        ]
       ]
     },
     "casual": {
       "desc": "Friendly, upbeat casual Japanese between friends: plain forms with soft ね and よ, words like めっちゃ when natural. Not gendered.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "疲れたからもう寝るね！"],
-        ["Did you eat yet?", "ご飯もう食べた？"],
-        ["That movie was really fun. Let's go again next week!", "あの映画めっちゃ面白かったね！来週また行こうよ！"],
-        ["Sorry, I'm running about 10 minutes late.", "ごめん！10分くらい遅れちゃう。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "疲れたからもう寝るね！"
+        ],
+        [
+          "Did you eat yet?",
+          "ご飯もう食べた？"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画めっちゃ面白かったね！来週また行こうよ！"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "ごめん！10分くらい遅れちゃう。"
+        ]
       ]
     },
     "polite": {
       "desc": "Standard polite です/ます Japanese, friendly and natural, as with a colleague or someone you don't know well.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "疲れたので、もう寝ますね。"],
-        ["Did you eat yet?", "もうご飯は食べましたか？"],
-        ["That movie was really fun. Let's go again next week!", "あの映画、本当に面白かったです。来週また行きましょう！"],
-        ["Sorry, I'm running about 10 minutes late.", "すみません、10分ほど遅れます。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "疲れたので、もう寝ますね。"
+        ],
+        [
+          "Did you eat yet?",
+          "もうご飯は食べましたか？"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画、本当に面白かったです。来週また行きましょう！"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "すみません、10分ほど遅れます。"
+        ]
       ]
     },
     "formal": {
       "desc": "Business-formal Japanese with appropriate keigo (いたします, ございます, いただく), as in a work email.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "本日は疲れておりますので、これで失礼いたします。"],
-        ["Did you eat yet?", "お食事はもうお済みでしょうか。"],
-        ["That movie was really fun. Let's go again next week!", "あの映画は大変楽しく拝見しました。来週もぜひご一緒させてください。"],
-        ["Sorry, I'm running about 10 minutes late.", "申し訳ございません。10分ほど遅れて到着いたします。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "本日は疲れておりますので、これで失礼いたします。"
+        ],
+        [
+          "Did you eat yet?",
+          "お食事はもうお済みでしょうか。"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画は大変楽しく拝見しました。来週もぜひご一緒させてください。"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "申し訳ございません。10分ほど遅れて到着いたします。"
+        ]
       ]
     },
     "romantic": {
       "desc": "Warm, affectionate casual Japanese to a partner: gentle plain forms with ね and よ. Use 僕 and 君 only when a pronoun is needed. Affectionate, not over the top.",
       "examples": [
-        ["I'm tired so I'm going to bed.", "疲れちゃったから、もう寝るね。おやすみ。"],
-        ["Did you eat yet?", "ご飯もう食べた？"],
-        ["That movie was really fun. Let's go again next week!", "あの映画、すごく楽しかったね。来週また一緒に行こうね。"],
-        ["Sorry, I'm running about 10 minutes late.", "ごめんね、10分くらい遅れちゃう。"]
+        [
+          "I'm tired so I'm going to bed.",
+          "疲れちゃったから、もう寝るね。おやすみ。"
+        ],
+        [
+          "Did you eat yet?",
+          "ご飯もう食べた？"
+        ],
+        [
+          "That movie was really fun. Let's go again next week!",
+          "あの映画、すごく楽しかったね。来週また一緒に行こうね。"
+        ],
+        [
+          "Sorry, I'm running about 10 minutes late.",
+          "ごめんね、10分くらい遅れちゃう。"
+        ]
       ]
     }
   },
@@ -75,8 +147,20 @@
     "Reply with only the English message."
   ],
   "ja_en_examples": [
-    ["疲れたからもう寝るね", "I'm tired, so I'm going to bed."],
-    ["え、まじで？www", "Wait, seriously? lol"],
-    ["今度ご飯行こうよ！", "Let's go get food sometime!"]
-  ]
+    [
+      "疲れたからもう寝るね",
+      "I'm tired, so I'm going to bed."
+    ],
+    [
+      "え、まじで？www",
+      "Wait, seriously? lol"
+    ],
+    [
+      "今度ご飯行こうよ！",
+      "Let's go get food sometime!"
+    ]
+  ],
+  "_version": 2,
+  "en_ja_final": "(Write the Japanese translation only. Do not repeat the English.)",
+  "ja_en_final": "(Write the English translation only, with no comments.)"
 }

@@ -222,10 +222,12 @@ public class TranslationEngineTest {
         TranslationPrompt p = prompt();
         for (String style : JapaneseStyle.KEYS) {
             String text = p.englishToJapanese("See you tomorrow!", style);
-            assertTrue(style, text.endsWith("English: See you tomorrow!\nJapanese:"));
+            assertTrue(style, text.contains("English: See you tomorrow!\n"));
+            assertTrue(style, text.endsWith("Do not repeat the English.)\nJapanese:"));
             assertTrue(style, text.contains("feminine"));
         }
-        assertTrue(p.japaneseToEnglish("またね").endsWith("Japanese: またね\nEnglish:"));
+        assertTrue(p.japaneseToEnglish("またね").contains("Japanese: またね\n"));
+        assertTrue(p.japaneseToEnglish("またね").endsWith("\nEnglish:"));
     }
 
     @Test public void promptExamplesNeverComeFromTheHeldOutSet() throws Exception {
@@ -259,5 +261,9 @@ public class TranslationEngineTest {
         assertNull(TranslationPrompt.clean("はい", "I have a lot of features I want to show you the next time we meet.", true));  // dropped content
         assertEquals("See you tomorrow!", TranslationPrompt.clean("See you tomorrow!", "また明日ね！", false));
         assertNull(TranslationPrompt.clean("また明日", "また明日ね！", false));
+        // Meta answers seen in the evaluation (TinySwallow, JA→EN)
+        assertEquals("Good job today!", TranslationPrompt.clean("Sure thing! Here's the translation:\nGood job today!", "今日もお疲れ様！", false));
+        assertNull(TranslationPrompt.clean("Sure thing! Here's the translation:", "今日もお疲れ様！", false));
+        assertNull(TranslationPrompt.clean("Please provide the Japanese text message for translation.", "またね", false));
     }
 }

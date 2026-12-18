@@ -1,0 +1,61 @@
+name: Build natural-translation model
+
+# Converts the Japanese-specialised TinySwallow-1.5B-Instruct model (Apache-2.0) into the
+# LiteRT-LM format the app runs, tests the converted file on the held-out sets, and publishes
+# it as a release asset that KotoKey downloads (never marked as the latest app release).
+on:
+  push:
+    branches: [ "claude/**" ]
+    paths: [ "tools/model_convert/**" ]
+  workflow_dispatch:
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install converter (versions matched to the app's runtime)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<2.10"
+          pip install "litert-torch==0.9.1" "litert-lm-builder==0.11.0" huggingface_hub protobuf
+          pip list | grep -i -E "litert|torch|quantizer|transformers"
+      - name: Download TinySwallow-1.5B-Instruct
+        run: |
+          python -c "from huggingface_hub import snapshot_download; snapshot_download('SakanaAI/TinySwallow-1.5B-Instruct', local_dir='ckpt', allow_patterns=['*.json','*.safetensors','*.txt','LICENSE*','README*'])"
+          ls -la ckpt; grep -i -m3 license ckpt/README.md || true
+      - name: Convert
+        run: python tools/model_convert/convert_tinyswallow.py ckpt out
+      - name: Check the converted file
+        run: |
+          ls -la out
+          f=$(ls out/*.litertlm | head -1); echo "MODEL=$f" >> $GITHUB_ENV
+          stat -c %s "$f" > out/size.txt; sha256sum "$f" | cut -d' ' -f1 > out/sha256.txt
+          cat out/size.txt out/sha256.txt
+          rm -rf ckpt
+      - name: Test the converted file on the held-out sets
+        continue-on-error: true
+        run: |
+          pip install litert-lm-api
+          python tools/model_convert/run_litertlm_eval.py "$MODEL" out/eval
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=natural-model-tinyswallow-v1
+          cp "$MODEL" out/kotokey-natural-tinyswallow-1.5b.litertlm
+          notes="TinySwallow-1.5B-Instruct (SakanaAI, Apache-2.0) converted to LiteRT-LM for KotoKey's optional natural translation. Size $(cat out/size.txt) bytes, sha256 $(cat out/sha256.txt). Not an app release."
+          if gh release view $tag >/dev/null 2>&1; then
+            gh release upload $tag out/kotokey-natural-tinyswallow-1.5b.litertlm --clobber
+          else
+            gh release create $tag out/kotokey-natural-tinyswallow-1.5b.litertlm --title "Natural translation model (TinySwallow 1.5B)" --notes "$notes" --latest=false --prerelease
+          fi
