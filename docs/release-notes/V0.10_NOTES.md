@@ -1,6 +1,6 @@
-# KotoKey v0.10.4 — More natural translations
+# KotoKey v0.10.5 — More natural translations
 
-versionCode 25 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 26 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -13,6 +13,18 @@ The built-in offline translator works word by word, so messages came out literal
 - No feminine endings (わ, のよ, かしら) in any style.
 - Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**New in 0.10.5: backspace stops eating whole words**
+- After a swiped word, backspace removes one letter, not the whole word. To swap the whole word, tap an alternative on the strip.
+- Sliding left on backspace (select words to delete) now needs a deliberate drag of about 1.5 keys. A tap that drifts sideways is just a backspace.
+- Holding backspace deletes letters for about 3 seconds before it speeds up to whole words (it was 1.6 s).
+- A tap has to slide a full key width before it counts as a swipe, so fast taps stop turning into swiped words.
+
+**New in 0.10.5: smarter autocorrect**
+- It leaves alone more words it doesn't know: plurals and word forms ("routers", "pics"), British spellings ("organised", "colour"), words written together ("cellphone"), and short words you typed exactly ("mic").
+- "th" becomes "the" (it used to become "ht").
+- The previous word helps a little ("see" after "you").
+- Tested on a new benchmark: on common words it fixes 84% of simulated typos (was 82%), and it leaves alone 46% of valid words missing from its dictionary (was 36%). Correctly typed dictionary words are never changed. On 60 frozen test sentences it scores the same as before (39 of 51 typos fixed). What it still gets wrong: docs/AUTOCORRECT.md.
 
 **Fixed in 0.10.4: tapping ✨ made the keyboard disappear**
 - Gemini Nano only answers the app on screen, so ✨ briefly opens an invisible screen, and Android hid the keyboard. The keyboard now shows itself again when the answer is ready, with the ✨ AI translation on the bar.

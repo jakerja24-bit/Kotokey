@@ -49,6 +49,20 @@ final class Autocorrect {
     private static final double COMPLETION = 1.1;
     private static final double LM_WEIGHT = 0.55;
     private static final int BEAM_WIDTH = 32;
+    /** Weight of the previous-word context (see {@link #context}). Tuned on the dev sets only. */
+    static double CONTEXT_WEIGHT = 0.2;
+    static double CONTEXT_MIX = 0.5;
+    /** How far (spatial + edit cost) a correction may be from what was typed, by word length. */
+    static double SHORT_LIMIT = 3.3, LIMIT_BASE = 1.2, LIMIT_PER = 0.7, LIMIT_CAP = 7.0;
+    /**
+     * "You meant exactly what you typed" competes with every correction: a correction must beat an
+     * unknown word of this pseudo-frequency by this margin. Stops "mic"→"mix" and "pics"→"pick"
+     * while "teh"→"the" (a common word, a cheap slip) still goes through. Tuned on the dev sets.
+     */
+    static double OOV_FREQ = 0, OOV_MARGIN = 0, OOV_SCALE = 1.5;
+    /** Word-form and compound checks (off only to measure the old behaviour). */
+    static boolean FORMS = true, END_INSERT = true;
+    static int MIN_BASE_FREQ = 30;
     private static final double BEAM_MARGIN = 8.0;
 
     private final Lexicon lexicon;
@@ -237,9 +251,30 @@ final class Autocorrect {
 
     private double score(double cost, int index, double logMax, String prev, History history) {
         double s = cost + LM_WEIGHT * (logMax - Math.log(1 + lexicon.freq(index)));
+        s -= context(prev, lexicon.word(index), lexicon.freq(index));
         if (history != null) s -= history.boost(prev, lexicon.word(index));
         return s;
     }
+
+    /**
+     * Credit for a word that often follows the previous one ("see" after "you", "store" after
+     * "the"): log of how much likelier the word is after {@code prev} than on its own, mixed with
+     * the plain word frequency so an unseen pair costs only a little.
+     */
+    private double context(String prev, String word, int freq) {
+        Bigrams b = bigrams != null ? bigrams : Bigrams.current();
+        if (b == null || prev.isEmpty() || CONTEXT_WEIGHT == 0) return 0;
+        long total = b.total(prev);
+        if (total == 0) return 0;
+        double conditional = b.count(prev, word) / (double) total;
+        double unigram = Math.max(1, freq) / (double) lexicon.totalFreq();
+        double ratio = conditional / unigram;
+        return CONTEXT_WEIGHT * Math.log(CONTEXT_MIX * ratio + (1 - CONTEXT_MIX));
+    }
+
+    /** Tests: a fixed table instead of the app's loaded one. */
+    private Bigrams bigrams;
+    Autocorrect withBigrams(Bigrams b) { this.bigrams = b; return this; }
 
     private static void keep(Map<String, Candidate> best, String word, double cost, double score, boolean complete, int freq) {
         Candidate old = best.get(word);
@@ -249,8 +284,18 @@ final class Autocorrect {
     private Candidate chooseCorrection(String typed, String key, Result result, List<float[]> taps) {
         String lower = typed.toLowerCase(Locale.ROOT);
         Candidate typedCandidate = null, bestOther = null;
+        // A missed last letter ("th" → "the") shows up as a one-letter completion; price it as an
+        // insertion so it competes with whole words.
+        List<Candidate> pool = new ArrayList<>();
         for (Candidate c : result.candidates) {
-            if (!c.complete) continue;
+            if (c.complete) pool.add(c);
+            else if (END_INSERT && Lexicon.keyOf(c.word).length() == key.length() + 1) {
+                double extra = COMPLETION + 0.08 - INSERT;
+                pool.add(new Candidate(c.word, c.cost - extra, c.score - extra, true, c.freq));
+            }
+        }
+        pool.sort((a, b) -> Double.compare(a.score, b.score));
+        for (Candidate c : pool) {
             if (c.word.equals(lower)) { if (typedCandidate == null) typedCandidate = c; }
             else if (bestOther == null) bestOther = c;
         }
@@ -263,8 +308,18 @@ final class Autocorrect {
             return null;
         }
         int n = key.length();
-        double limit = n <= 2 ? 2.3 : Math.min(5.0, 1.2 + 0.55 * n);
-        if (bestOther != null && bestOther.cost <= limit) return bestOther;
+        double limit = n <= 2 ? SHORT_LIMIT : Math.min(LIMIT_CAP, LIMIT_BASE + LIMIT_PER * n);
+        boolean compound = FORMS && compoundOfKnownWords(lower);
+        // "routers", "organised", "pics": a regular form of a dictionary word is a word, unless the
+        // best fix is a form of that same word ("commited" → "committed", "begining" → "beginning").
+        String base = FORMS ? baseOfForm(lower) : null;
+        boolean britishForm = base != null && lastRuleBritish;
+        boolean form = base != null && (bestOther == null || britishForm || bestOther.word.equals(base)
+                || !bestOther.word.startsWith(base.substring(0, base.length() - 1)));
+        // Two words written together stay, unless one cheap edit makes a single word ("everthing").
+        boolean blockedByCompound = compound && bestOther != null && bestOther.cost > INSERT;
+        if (bestOther != null && bestOther.cost <= limit && !blockedByCompound && !form && beatsTypedAsIs(bestOther)) return bestOther;
+        if (form) return null;
         // A missed space bar: "helloworld" -> "hello world".
         if (n >= 5 && key.equals(lower)) {
             String split = null; int splitFreq = 0;
@@ -278,6 +333,64 @@ final class Autocorrect {
             if (split != null) return new Candidate(split, 3.0, 3.0, true, splitFreq);
         }
         return null;
+    }
+
+    /** A correction is only worth it if it is clearly likelier than the word being exactly as typed. */
+    private boolean beatsTypedAsIs(Candidate c) {
+        double advantage = OOV_SCALE * (Math.log(1 + c.freq) - Math.log(1 + OOV_FREQ));
+        return c.cost + OOV_MARGIN <= advantage;
+    }
+
+    private boolean known(String w) {
+        return w.length() >= 2 && lexicon.frequencyOf(w) >= MIN_BASE_FREQ;
+    }
+
+    /**
+     * Regular forms of a dictionary word that the dictionary itself may lack: plurals, -ed, -ing,
+     * -er, -est, -ly, and British spellings (organise, colour, metre, travelled). Typed exactly,
+     * these are words, not typos.
+     */
+    boolean formOfKnownWord(String w) { return baseOfForm(w) != null; }
+
+    private static final java.util.Set<String> BRITISH = new java.util.HashSet<>(java.util.Arrays.asList(
+            "ise", "ised", "ises", "ising", "isation", "our", "ours", "oured", "ouring", "tre", "tres", "ence", "ences",
+            "lled", "lling", "ogue"));
+    private boolean lastRuleBritish;
+
+    /** The dictionary word {@code w} is a regular form of, or null. */
+    String baseOfForm(String w) {
+        if (w.length() < 4 || !w.matches("[a-z]+")) return null;
+        String[][] rules = {
+            {"ies", "y"}, {"es", ""}, {"s", ""}, {"ied", "y"}, {"ed", ""}, {"ed", "e"}, {"ing", ""}, {"ing", "e"},
+            {"ers", ""}, {"ers", "e"}, {"er", ""}, {"er", "e"}, {"est", ""}, {"est", "e"}, {"ly", ""}, {"ily", "y"},
+            {"ness", ""}, {"ment", ""}, {"ments", ""},
+            {"ise", "ize"}, {"ised", "ized"}, {"ises", "izes"}, {"ising", "izing"}, {"isation", "ization"},
+            {"our", "or"}, {"ours", "ors"}, {"oured", "ored"}, {"ouring", "oring"}, {"tre", "ter"}, {"tres", "ters"},
+            {"ence", "ense"}, {"ences", "enses"}, {"lled", "led"}, {"lling", "ling"}, {"ogue", "og"},
+        };
+        for (String[] r : rules) {
+            if (!w.endsWith(r[0]) || w.length() - r[0].length() < 3) continue;
+            String base = w.substring(0, w.length() - r[0].length()) + r[1];
+            // "grocerys", "storys": consonant + y takes -ies, so these are misspellings.
+            if ((r[0].equals("s") || r[0].equals("es")) && base.length() >= 2 && base.endsWith("y")
+                    && "aeiou".indexOf(base.charAt(base.length() - 2)) < 0) continue;
+            if (known(base)) { lastRuleBritish = BRITISH.contains(r[0]); return base; }
+            // Doubled consonant: "stopped", "running".
+            if ((r[0].equals("ed") || r[0].equals("ing") || r[0].equals("er")) && r[1].isEmpty() && base.length() >= 4
+                    && base.charAt(base.length() - 1) == base.charAt(base.length() - 2)
+                    && known(base.substring(0, base.length() - 1)) && lexicon.frequencyOf(base.substring(0, base.length() - 1)) >= 300)
+            { lastRuleBritish = false; return base.substring(0, base.length() - 1); }
+        }
+        return null;
+    }
+
+    /** "cellphone", "webpage": two dictionary words written together. */
+    boolean compoundOfKnownWords(String w) {
+        if (w.length() < 7 || !w.matches("[a-z]+")) return false;
+        for (int k = 3; k <= w.length() - 3; k++)
+            if (known(w.substring(0, k)) && known(w.substring(k))
+                    && lexicon.frequencyOf(w.substring(0, k)) >= 200 && lexicon.frequencyOf(w.substring(k)) >= 200) return true;
+        return false;
     }
 
     private static void add(Map<Long, Hyp> beam, Hyp h) {

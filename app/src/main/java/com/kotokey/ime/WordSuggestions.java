@@ -97,19 +97,57 @@ final class WordSuggestions {
     static synchronized void initialize(Context context) {
         if (loaded) return;
         loaded = true;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                context.getAssets().open("english_frequency.tsv"), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                int tab = line.indexOf('\t');
-                if (tab < 1) continue;
-                String word = line.substring(0, tab);
-                int freq = Integer.parseInt(line.substring(tab + 1));
-                BASE.put(word, Math.max(freq, BASE.containsKey(word) ? BASE.get(word) : 0));
-            }
+        try (java.io.InputStream in = context.getAssets().open("english_frequency.tsv")) {
+            readFrequencies(in);
         } catch (Exception ignored) { /* Built-in words and the typo map remain available. */ }
+        // Word pairs for autocorrect context: ~1 s of parsing, so off the main thread. Until it is
+        // loaded, autocorrect simply works without context.
+        final android.content.res.AssetManager assets = context.getAssets();
+        new Thread(() -> {
+            try (java.io.InputStream in = assets.open("english_bigrams.tsv")) {
+                Bigrams.set(Bigrams.read(in));
+            } catch (Exception | OutOfMemoryError ignored) { /* no context, same as before */ }
+        }, "kotokey-bigrams").start();
         PERSONAL.addAll(context.getSharedPreferences("personal_dictionary", Context.MODE_PRIVATE)
                 .getStringSet("words", Collections.emptySet()));
+        LEXICON.build(BASE, PERSONAL);
+        fallback = null;
+    }
+
+    private static void readFrequencies(java.io.InputStream in) throws java.io.IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int tab = line.indexOf('\t');
+            if (tab < 1) continue;
+            String word = line.substring(0, tab);
+            int freq = Integer.parseInt(line.substring(tab + 1));
+            BASE.put(word, Math.max(freq, BASE.containsKey(word) ? BASE.get(word) : 0));
+        }
+    }
+
+    /**
+     * The correction a space would make to {@code typed}, or null to keep it. Shared by the keyboard
+     * and the autocorrect benchmark so both measure the same decision.
+     */
+    static String correctionFor(Autocorrect engine, String typed, java.util.List<float[]> taps,
+                                String previous, Autocorrect.History history) {
+        if (typed.isEmpty()) return null;
+        if (typed.equals("i")) return "I";
+        String fix = knownTypo(typed);
+        if (fix == null) {
+            Autocorrect.Result result = engine.decode(typed, taps, previous, history);
+            if (result.correction != null) fix = Autocorrect.display(result.correction.word);
+        }
+        if (fix == null || fix.equals(typed)) return null;
+        return fix;
+    }
+
+    /** Unit tests and the benchmark: load the real word list from a file. */
+    static synchronized void initializeForTests(java.io.InputStream frequencies) throws java.io.IOException {
+        if (loaded) return;
+        loaded = true;
+        readFrequencies(frequencies);
         LEXICON.build(BASE, PERSONAL);
         fallback = null;
     }

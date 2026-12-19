@@ -159,6 +159,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String latestTranslation = "";
     /** The translation bar shows Smart mode's (on-device AI) version. */
     private boolean smartTranslation;
+    /** Backspace held: this many single-letter repeats (60 ms each, after 380 ms) before whole words. */
+    static final int WORD_REPEAT_AFTER = 45;
+    /** Backspace slide-to-select starts after this many dp. */
+    static final int SWIPE_START_DP = 40;
     /** Smart mode for the current translation: "" idle, "…" waiting, otherwise why it failed. */
     private String smartState = "";
     /** The downloadable natural-translation model: "" idle, "…" working, otherwise why it failed. */
@@ -914,9 +918,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 @Override public void run() {
                     if (!repeating) return;
                     repeats++;
-                    if (repeats > 20) deleteWordBefore(); else backspace();
+                    // Letters for about 3 seconds, then whole words (it used to switch after 1.6 s).
+                    if (repeats > WORD_REPEAT_AFTER) deleteWordBefore(); else backspace();
                     renderSuggestions(); queueTranslation();
-                    repeatHandler.postDelayed(this, repeats > 20 ? 150 : 60);
+                    repeatHandler.postDelayed(this, repeats > WORD_REPEAT_AFTER ? 150 : 60);
                 }
             };
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -930,7 +935,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float pulled = downX - e.getRawX();
-                        if (gestures && !swiping && repeats == 0 && pulled > dp(28)) {
+                        // A deliberate slide only: a tap that drifts left must not select a word.
+                        if (gestures && !swiping && repeats == 0 && pulled > dp(SWIPE_START_DP)) {
                             swiping = true;
                             repeating = false;
                             repeatHandler.removeCallbacks(repeat);
@@ -938,7 +944,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                             origin = cursorPosition();
                         }
                         if (swiping) {
-                            int words = pulled < dp(28) ? 0 : 1 + (int)((pulled - dp(28)) / dp(24));
+                            int words = TypingText.backspaceSwipeWords(pulled / getResources().getDisplayMetrics().density);
                             InputConnection ic = getCurrentInputConnection();
                             if (ic == null) return true;
                             CharSequence before = ic.getTextBeforeCursor(400, 0);
@@ -969,6 +975,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                             }
                             clearGlide();
                         } else if (repeats == 0) backspace();
+                        // Slid a little but selected nothing: it was a tap.
+                        if (swiping && deleteLength == 0) backspace();
                         swiping = false;
                         updateAutoShift();
                         renderSuggestions(); queueTranslation();
@@ -1293,7 +1301,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public float glideThreshold() {
         float width = averageKeyWidth();
-        return Math.max(dp(16), width * 0.7f);
+        // A full key width: fast, sloppy taps slide a little and must stay taps, not glides.
+        return Math.max(dp(22), width * 1.0f);
     }
 
 
@@ -1712,12 +1721,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         }
         lastAutoOriginal = "";
         lastAutoCorrected = "";
-        if (romaji.isEmpty() && glideActive()) {
-            // Like Gboard, the first backspace after a glide removes the whole glided word.
-            ic.deleteSurroundingText(glideWord.length(), 0);
-            clearGlide();
-            return;
-        }
+        // Backspace after a glided word removes one letter, like after a typed one. (It used to
+        // remove the whole word, like Gboard; fixing one wrong letter then meant retyping it all.)
+        // To swap the whole word, tap one of the alternatives on the strip before deleting.
         clearGlide();
         if (!romaji.isEmpty() && jaSelected >= 0) {
             // Undo the conversion choice first, back to the kana.
@@ -1761,11 +1767,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     /** The correction space would apply, or null. */
     private String pendingCorrection(String typed) {
         if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty() || !correctableField()) return null;
-        if (typed.equals("i")) return "I";
-        if (afterHandleOrNumber(typed)) return null;
-        String fix = WordSuggestions.knownTypo(typed);
+        if (!typed.equals("i") && afterHandleOrNumber(typed)) return null;
+        String fix = typed.equals("i") ? "I" : WordSuggestions.knownTypo(typed);
         if (fix == null) {
-            Autocorrect.Result result = decodeCurrent(typed);
+            Autocorrect.Result result = decodeCurrent(typed);   // cached for the suggestion strip
             if (result.correction != null) fix = Autocorrect.display(result.correction.word);
         }
         if (fix == null || fix.equals(typed)) return null;

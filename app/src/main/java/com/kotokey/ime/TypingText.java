@@ -21,4 +21,14 @@ final class TypingText {
     }
 
     private static boolean isWordChar(char c) { return Character.isLetterOrDigit(c) || c == '\''; }
+
+    /**
+     * Words selected by sliding left from the backspace key, for a slide of {@code dp}. The slide
+     * only starts at 40 dp, and the first word needs another 24 dp, so a tap that drifts sideways
+     * selects nothing.
+     */
+    static int backspaceSwipeWords(float dp) {
+        if (dp < 40 + 24) return 0;
+        return 1 + (int) ((dp - 40 - 24) / 24);
+    }
 }

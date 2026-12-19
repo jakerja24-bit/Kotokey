@@ -26,6 +26,7 @@ final class Lexicon {
     private int[] freqs = new int[0];
     private boolean[] personal = new boolean[0];
     private int maxFreq = 1;
+    private long totalFreq = 1;
 
     static String keyOf(String word) {
         StringBuilder b = new StringBuilder(word.length());
@@ -58,11 +59,14 @@ final class Lexicon {
         int n = rows.size();
         keys = new String[n]; words = new String[n]; freqs = new int[n]; personal = new boolean[n];
         maxFreq = 1;
+        long total = 0;
         for (int i = 0; i < n; i++) {
             Object[] r = rows.get(i);
             keys[i] = (String) r[0]; words[i] = (String) r[1]; freqs[i] = (Integer) r[2]; personal[i] = (Boolean) r[3];
             maxFreq = Math.max(maxFreq, freqs[i]);
+            total += freqs[i];
         }
+        totalFreq = Math.max(1, total);
     }
 
     synchronized void addPersonal(String word) {
@@ -110,6 +114,7 @@ final class Lexicon {
     int freq(int i) { return freqs[i]; }
     boolean isPersonal(int i) { return personal[i]; }
     int maxFreq() { return maxFreq; }
+    long totalFreq() { return totalFreq; }
     static boolean blocked(String word) { return BLOCKED.contains(word.toLowerCase(Locale.ROOT)); }
     boolean suggestable(int i) { return personal[i] || !BLOCKED.contains(words[i]); }
 
