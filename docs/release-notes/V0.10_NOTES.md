@@ -1,6 +1,6 @@
-# KotoKey v0.10.3 — More natural translations
+# KotoKey v0.10.4 — More natural translations
 
-versionCode 24 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 25 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -13,6 +13,10 @@ The built-in offline translator works word by word, so messages came out literal
 - No feminine endings (わ, のよ, かしら) in any style.
 - Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**Fixed in 0.10.4: tapping ✨ made the keyboard disappear**
+- Gemini Nano only answers the app on screen, so ✨ briefly opens an invisible screen, and Android hid the keyboard. The keyboard now shows itself again when the answer is ready, with the ✨ AI translation on the bar.
+- If the natural-translation model is downloaded, ✨ uses it instead. It runs inside the keyboard, so nothing leaves the screen.
 
 **New: optional natural-translation model (Settings → Natural translation model)**
 - A one-time download of about 1.57 GB: TinySwallow 1.5B, a small open model trained specially for Japanese (by Sakana AI, Apache-2.0 licence), converted to run on phones. It reads the whole message and writes it the way a person would text it, in your chosen style. It also handles Japanese → English.

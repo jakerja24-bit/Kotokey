@@ -238,6 +238,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onCreate() {
         super.onCreate();
+        // Gemini Nano answers only the app on screen, so ✨ opens an invisible screen for a moment.
+        // Android hides the keyboard when that happens; bring it back once the screen closes.
+        SmartActivity.closedListener = this::bringKeyboardBack;
         CrashLog.install(this);
         appearance = getSharedPreferences(APPEARANCE, MODE_PRIVATE);
         loadAppearance();
@@ -292,6 +295,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     @Override public void onDestroy() {
+        SmartActivity.closedListener = null;
         requestVersion++;
         if (pendingTranslate != null) handler.removeCallbacks(pendingTranslate);
         if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
@@ -1876,7 +1880,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (translateView.getParent() instanceof android.view.ViewGroup)
                 ((android.view.ViewGroup) translateView.getParent()).removeView(translateView);
             suggestionsContainer.addView(translateView, new LinearLayout.LayoutParams(0, -1, 1));
-            if (!japaneseInput && Smart.ready(this) && !smartTranslation) {
+            if (!japaneseInput && !smartTranslation && !naturalTranslation && !naturalState.equals("…")
+                    && (NaturalModel.ready(this) || Smart.ready(this))) {
                 TextView ai = toolbarButton("✨", stripText);
                 ai.setTextSize(16);
                 ai.setOnClickListener(v -> { feedback(); requestAiTranslation(); });
@@ -2101,7 +2106,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 smartTranslation = ai != null;
                 naturalTranslation = ai == null && nat != null;
                 naturalState = "";
-                if (ai == null && nat == null) scheduleNatural(source, toJapanese, version);
+                if (ai == null && nat == null) scheduleNatural(source, toJapanese, version, 700);
                 if (!source.equals(aiPending)) smartState = "";   // keep "thinking…" while the AI works on this text
                 latestBasic = result;
                 latestSourceRaw = sourceRaw;
@@ -2148,6 +2153,25 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         });
     }
 
+    private void bringKeyboardBack() {
+        // Focus returns to the chat app a moment after the invisible screen closes; ask twice.
+        for (long delay : new long[] {150, 600}) {
+            handler.postDelayed(() -> {
+                if (isInputViewShown()) return;
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 28) requestShowSelf(0);
+                    else {
+                        android.view.inputmethod.InputMethodManager imm =
+                                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                        android.os.IBinder token = getWindow() != null && getWindow().getWindow() != null
+                                ? getWindow().getWindow().getAttributes().token : null;
+                        if (imm != null && token != null) imm.showSoftInputFromInputMethod(token, 0);
+                    }
+                } catch (RuntimeException ignored) {}
+            }, delay);
+        }
+    }
+
     private String naturalKey(String source, boolean toJapanese) {
         return "natural\n" + (toJapanese ? JapaneseStyle.current(this) : "en") + "\n" + source;
     }
@@ -2157,7 +2181,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
      * better translation of the whole message. The basic one stays on screen until it answers;
      * if it fails or the text changed meanwhile, nothing is replaced.
      */
-    private void scheduleNatural(String source, boolean toJapanese, long version) {
+    private void scheduleNatural(String source, boolean toJapanese, long version, long delayMs) {
         if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
         if (!NaturalModel.ready(this) || privateField) return;
         // One- or two-character messages (草, ok, 👍) gain nothing from the model, which guesses at them.
@@ -2179,7 +2203,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             updateTranslationBar();
             askNatural(tp, formats, 0, source, toJapanese, style, key, version);
         };
-        handler.postDelayed(pendingNatural, 700);
+        handler.postDelayed(pendingNatural, delayMs);
     }
 
     /**
@@ -2191,6 +2215,12 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         final String english = latestSourceTrim, draft = latestBasic.isEmpty() ? latestTranslation : latestBasic;
         String cached = aiTranslations.get(aiKey(english));
         if (cached != null) { latestTranslation = cached; smartTranslation = true; renderSuggestions(); updateTranslationBar(); return; }
+        // The downloaded natural model runs inside the keyboard, so nothing leaves the screen.
+        if (NaturalModel.ready(this)) {
+            scheduleNatural(english, true, requestVersion, 0);
+            renderSuggestions();
+            return;
+        }
         if (!aiPending.isEmpty()) return;
         aiPending = english;
         smartState = "…";

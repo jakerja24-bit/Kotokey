@@ -18,6 +18,8 @@ public final class SmartActivity extends Activity {
     interface Job { void run(Runnable done); }
 
     private static Job pending;
+    /** Called after the screen closes (the keyboard uses it to show itself again). */
+    static Runnable closedListener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean started, closed;
 
@@ -62,5 +64,7 @@ public final class SmartActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         finish();
         overridePendingTransition(0, 0);
+        Runnable after = closedListener;
+        if (after != null) new Handler(Looper.getMainLooper()).post(after);
     }
 }
