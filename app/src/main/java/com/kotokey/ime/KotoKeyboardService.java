@@ -2365,7 +2365,15 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         String prompt = tp.build(formats.get(i), source, style, toJapanese);
         natural.generate(prompt, (text, error, info) -> {
             String clean = error == null ? TranslationPrompt.clean(text, source, toJapanese) : null;
-            if (tp.copiedExample(clean, source)) clean = null;
+            // Why an answer was thrown out, for the problem log (never the text itself).
+            String why = error != null ? null : clean == null ? "failed the cleanup checks" : null;
+            if (tp.copiedExample(clean, source)) {
+                why = TranslationPrompt.inventsNumbers(clean, source) ? "added a number the message didn't have"
+                        : "copied a prompt example";
+                clean = null;
+            }
+            if (why != null) CrashLog.event(this, "natural", "format " + formats.get(i) + " answer rejected: " + why
+                    + " (message " + source.length() + " characters" + (info == null ? "" : ", " + info) + ")");
             if (clean != null && toJapanese) clean = JapaneseStyle.noFeminineText(clean, style);
             if (clean == null && error == null && i + 1 < formats.size() && version == requestVersion) {
                 askNatural(tp, formats, i + 1, source, toJapanese, style, key, version);

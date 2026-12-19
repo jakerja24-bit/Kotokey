@@ -1,6 +1,6 @@
 # KotoKey v0.10.6 — More natural translations
 
-versionCode 28 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 29 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -13,6 +13,10 @@ The built-in offline translator works word by word, so messages came out literal
 - No feminine endings (わ, のよ, かしら) in any style.
 - Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**Fixed in 0.10.6 (build 29): ✨ Natural threw away right answers**
+- If your message said the same as one of the model's built-in examples ("sorry im running 10 mins late"), the right translation was rejected as a copied example, and no ✨ Natural appeared. Now it's only a copy when your message is about something else.
+- The problem log now says why a natural answer was rejected (copied an example, added a number, failed the cleanup), without saving the answer or your message.
 
 **New in 0.10.6: apostrophes**
 - "its fine" becomes "it's fine", "your welcome" → "you're welcome", "were going" → "we're going". The keyboard decides when you finish the next word, so "the dog wants its toy", "your mom" and "they were going" stay. Backspace right after puts it back, and that fix stops.

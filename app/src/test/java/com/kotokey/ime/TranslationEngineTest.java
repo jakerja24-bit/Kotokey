@@ -279,6 +279,15 @@ public class TranslationEngineTest {
         assertTrue(p.copiedExample("ごめん、10分くらい遅れる。", "I'm using it to text you and help me learn Japanese."));
         assertFalse(p.copiedExample("ごめん、10分くらい遅れる。", "Sorry, I'm running about 10 minutes late."));
         assertFalse(p.copiedExample("また明日ね！", "See you tomorrow!"));
+        // A message that says the same as an example may get the example's answer: that's right.
+        assertFalse(p.copiedExample("ごめん、10分くらい遅れる。", "sorry im running 10 mins late"));
+        assertFalse(p.copiedExample("ごめん、10分くらい遅れる。", "Sorry I'm about 10 minutes late"));
+        assertFalse(p.copiedExample("もうご飯食べた？", "did u eat yet"));
+        // ...but not a different message that only shares a word or two.
+        assertTrue(p.copiedExample("ごめん、10分くらい遅れる。", "sorry about that"));
+        assertTrue(p.copiedExample("もうご飯食べた？", "Did you see it yet?"));
+        // A late message with no number gets no "10分" (seen on a phone, 0.10.5).
+        assertTrue(p.copiedExample("申し訳ない、10分くらい遅れる。", "sorry im late"));
     }
 
     @Test public void cleaningTheModelAnswer() {

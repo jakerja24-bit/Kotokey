@@ -77,8 +77,44 @@ def _norm(t):
     return re.sub(r"[\s。、！？!?.,]", "", t)
 
 
-EXAMPLE_IN = {_norm(a) for st in PROMPT["styles"].values() for a, _ in st["examples"]} | {_norm(a) for a, _ in PROMPT["ja_en_examples"]}
-EXAMPLE_OUT = {_norm(b) for st in PROMPT["styles"].values() for _, b in st["examples"]} | {_norm(b) for _, b in PROMPT["ja_en_examples"]}
+EXAMPLES = {}   # normalised example answer -> example inputs
+for _a, _b in [p for st in PROMPT["styles"].values() for p in st["examples"]] + list(PROMPT["ja_en_examples"]):
+    EXAMPLES.setdefault(_norm(_b), []).append(_a)
+
+
+SMALL_WORDS = set("i im ive id ill me my you u ya your youre we it its is are am was be do did does the a an to of and so about that this lets let just really oh ok".split())
+
+
+def main_words(t):
+    return [w for w in re.split(r"[^a-z0-9]+", re.sub(r"['’]", "", t.lower())) if w and w not in SMALL_WORDS]
+
+
+def same_message(example, src):
+    """Mirror of TranslationPrompt.sameMessage()."""
+    if re.search(r"[\u3040-\u9fff]", src):
+        return similarity(example, src) >= 0.6
+    want, have = main_words(example), main_words(src)
+    if not want:
+        return similarity(example, src) >= 0.8
+    found = sum(1 for w in want if any(h == w or (len(h) >= 3 and len(w) >= 3 and (h.startswith(w) or w.startswith(h))) for h in have))
+    return found * 4 >= len(want) * 3
+
+
+def similarity(a, b):
+    """Mirror of TranslationPrompt.similarity(): shared letter pairs, 0-1."""
+    strip = lambda t: re.sub(r"[\s!-/:-@\[-`{-~。、！？’‘]", "", t.lower())
+    x, y = strip(a), strip(b)
+    if len(x) < 2 or len(y) < 2:
+        return 1.0 if x == y else 0.0
+    pairs = {}
+    for i in range(len(x) - 1):
+        pairs[x[i:i + 2]] = pairs.get(x[i:i + 2], 0) + 1
+    shared = 0
+    for i in range(len(y) - 1):
+        if pairs.get(y[i:i + 2], 0) > 0:
+            shared += 1
+            pairs[y[i:i + 2]] -= 1
+    return 2.0 * shared / (len(x) - 1 + len(y) - 1)
 
 
 def accept(out, src, to_ja):
@@ -97,7 +133,8 @@ def accept(out, src, to_ja):
         return False
     if len(out) > n * (3 if to_ja else 6) + 40:
         return False
-    if _norm(out) in EXAMPLE_OUT and _norm(src) not in EXAMPLE_IN:
+    inputs = EXAMPLES.get(_norm(out))
+    if inputs and not any(same_message(i, src) for i in inputs):
         return False
     if invents_numbers(out, src):
         return False

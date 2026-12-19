@@ -16,8 +16,8 @@ public final class TranslationPrompt {
     private final JSONObject root;
 
     /** Every example answer in the prompt: small models sometimes copy one instead of translating. */
-    private final java.util.Set<String> exampleAnswers = new java.util.HashSet<>();
-    private final java.util.Set<String> exampleInputs = new java.util.HashSet<>();
+    /** Normalised example answer → the example inputs it answers. */
+    private final java.util.Map<String, java.util.List<String>> exampleAnswers = new java.util.HashMap<>();
 
     TranslationPrompt(String json) throws Exception {
         root = new JSONObject(json);
@@ -25,23 +25,76 @@ public final class TranslationPrompt {
         for (java.util.Iterator<String> it = styles.keys(); it.hasNext(); ) {
             JSONArray ex = styles.getJSONObject(it.next()).getJSONArray("examples");
             for (int i = 0; i < ex.length(); i++) {
-                exampleInputs.add(norm(ex.getJSONArray(i).getString(0)));
-                exampleAnswers.add(norm(ex.getJSONArray(i).getString(1)));
+                addExample(ex.getJSONArray(i).getString(0), ex.getJSONArray(i).getString(1));
             }
         }
         JSONArray ex = root.getJSONArray("ja_en_examples");
         for (int i = 0; i < ex.length(); i++) {
-            exampleInputs.add(norm(ex.getJSONArray(i).getString(0)));
-            exampleAnswers.add(norm(ex.getJSONArray(i).getString(1)));
+            addExample(ex.getJSONArray(i).getString(0), ex.getJSONArray(i).getString(1));
         }
     }
 
     private static String norm(String s) { return s.replaceAll("[\\s。、！？!?.,]", ""); }
 
+    private void addExample(String input, String answer) {
+        exampleAnswers.computeIfAbsent(norm(answer), k -> new java.util.ArrayList<>()).add(input);
+    }
+
+    /**
+     * Whether a message says what an example input says. English: the source has at least 3 of
+     * every 4 of the example's main words ("mins" counts for "minutes"). Japanese: most letter
+     * pairs are shared.
+     */
+    static boolean sameMessage(String example, String source) {
+        if (source.codePoints().anyMatch(c -> c >= 0x3040 && c <= 0x9fff)) return similarity(example, source) >= 0.6;
+        java.util.List<String> want = mainWords(example), have = mainWords(source);
+        if (want.isEmpty()) return similarity(example, source) >= 0.8;
+        int found = 0;
+        for (String w : want)
+            for (String h : have)
+                if (h.equals(w) || (h.length() >= 3 && w.length() >= 3 && (h.startsWith(w) || w.startsWith(h)))) { found++; break; }
+        return found * 4 >= want.size() * 3;
+    }
+
+    private static final java.util.Set<String> SMALL_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "i", "im", "ive", "id", "ill", "me", "my", "you", "u", "ya", "your", "youre", "we", "it", "its", "is", "are",
+            "am", "was", "be", "do", "did", "does", "the", "a", "an", "to", "of", "and", "so", "about", "that", "this",
+            "lets", "let", "just", "really", "oh", "ok"));
+
+    private static java.util.List<String> mainWords(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String w : text.toLowerCase(java.util.Locale.ROOT).replaceAll("['’]", "").split("[^a-z0-9]+"))
+            if (!w.isEmpty() && !SMALL_WORDS.contains(w)) out.add(w);
+        return out;
+    }
+
+    /** How alike two messages are, 0–1 (shared letter pairs, ignoring case, spaces and punctuation). */
+    static double similarity(String a, String b) {
+        String x = a.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s\\p{Punct}。、！？’‘]", "");
+        String y = b.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s\\p{Punct}。、！？’‘]", "");
+        if (x.length() < 2 || y.length() < 2) return x.equals(y) ? 1 : 0;
+        java.util.Map<String, Integer> pairs = new java.util.HashMap<>();
+        for (int i = 0; i + 1 < x.length(); i++) pairs.merge(x.substring(i, i + 2), 1, Integer::sum);
+        int shared = 0;
+        for (int i = 0; i + 1 < y.length(); i++) {
+            Integer n = pairs.get(y.substring(i, i + 2));
+            if (n != null && n > 0) { shared++; pairs.put(y.substring(i, i + 2), n - 1); }
+        }
+        return 2.0 * shared / (x.length() - 1 + y.length() - 1);
+    }
+
     /** True when the answer is one of the prompt's own examples (and the source wasn't). */
     public boolean copiedExample(String answer, String source) {
         if (answer == null) return false;
-        if (exampleAnswers.contains(norm(answer)) && !exampleInputs.contains(norm(source))) return true;
+        // The answer is an example's answer word for word. That's only a copy when the message
+        // isn't saying the same thing: "sorry im running 10 mins late" → "ごめん、10分くらい遅れる。"
+        // is a right answer, not a copy.
+        java.util.List<String> inputs = exampleAnswers.get(norm(answer));
+        if (inputs != null) {
+            boolean alike = false;
+            for (String in : inputs) if (sameMessage(in, source)) alike = true;
+            if (!alike) return true;
+        }
         // Partly copied: "That doesn't sound right" → "わかった、10分くらい遅れるね" borrows the
         // late-by-10-minutes example. Its tell is a number the message never had.
         return inventsNumbers(answer, source);
