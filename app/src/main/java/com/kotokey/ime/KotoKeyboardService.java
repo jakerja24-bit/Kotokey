@@ -301,6 +301,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onDestroy() {
         SmartActivity.closedListener = null;
+        stopWatchdog();
         decoder.shutdownNow();
         destroyKeyPopup();
         requestVersion++;
@@ -357,6 +358,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        startWatchdog();
         touchModel.load(this);
         Smart.refreshIfStale(this);
         engine = null;
@@ -372,6 +374,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        stopWatchdog();
         touchModel.save(this);
         stopVoice();
         destroyKeyPopup();
@@ -1464,6 +1467,29 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     // ----- Typing ----------------------------------------------------------------------------
 
     private void press(String id) {
+        long start = SystemClock.uptimeMillis();
+        pressNow(id);
+        long ms = SystemClock.uptimeMillis() - start;
+        if (ms >= SLOW_MS) CrashLog.event(this, "slow key", keyKind(id) + " took " + ms + " ms");
+    }
+
+    /** Slower than this (ms) is written to the diagnostics log. */
+    private static final long SLOW_MS = 150;
+
+    /** What kind of key, for the diagnostics log: never the letter itself. */
+    private static String keyKind(String id) {
+        if (id.length() == 1 && Character.isLetterOrDigit(id.charAt(0))) return "letter";
+        switch (id) {
+            case "space": return "space";
+            case "⌫": return "backspace";
+            case "↵": return "enter";
+            case "⇧": return "shift";
+            case "🌐": return "language";
+            default: return "key";
+        }
+    }
+
+    private void pressNow(String id) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         long now = SystemClock.uptimeMillis();
@@ -1535,8 +1561,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                         ic.commitText(" ", 1);
                     lastSpaceTime = now;
                     if (!typed.isEmpty()) {
-                        String corrected = lastAutoCorrected.isEmpty() ? typed : lastAutoCorrected;
-                        boolean kept = lastAutoCorrected.isEmpty();
+                        // After "its fine" → "it's fine", the word just typed is the last one.
+                        String last = lastAutoCorrected.substring(lastAutoCorrected.lastIndexOf(' ') + 1);
+                        String corrected = last.isEmpty() ? typed : last;
+                        boolean kept = corrected.equals(typed);
                         // A new word (a name, slang) joins the dictionary the second time it's typed,
                         // so one-off typos don't get learned.
                         if (kept && !WordSuggestions.isKnown(typed) && AdaptiveLearning.count(this, typed) >= 1)
@@ -1616,7 +1644,59 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         scheduleRefresh();
     }
 
-    private final Runnable refreshAfterKeys = () -> { renderSuggestions(); queueTranslation(); };
+    private final Runnable refreshAfterKeys = () -> {
+        long start = SystemClock.uptimeMillis();
+        renderSuggestions();
+        queueTranslation();
+        long ms = SystemClock.uptimeMillis() - start;
+        if (ms >= SLOW_MS) CrashLog.event(this, "slow key", "suggestion bar took " + ms + " ms");
+    };
+
+    // ----- Freeze watch: notes in the diagnostics log when the keyboard stops responding ------
+
+    private volatile boolean watching;
+    private Thread watchdog;
+
+    private void startWatchdog() {
+        if (watching) return;
+        watching = true;
+        final Thread main = android.os.Looper.getMainLooper().getThread();
+        watchdog = new Thread(() -> {
+            final java.util.concurrent.atomic.AtomicLong ran = new java.util.concurrent.atomic.AtomicLong();
+            while (watching) {
+                long sent = SystemClock.uptimeMillis();
+                ran.set(0);
+                handler.post(() -> ran.set(SystemClock.uptimeMillis()));
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                if (ran.get() != 0) continue;
+                // Still busy: note where (code locations only), then how long it lasted.
+                StringBuilder where = new StringBuilder();
+                try {
+                    Thread.sleep(1000);
+                    if (ran.get() != 0) continue;
+                    int n = 0;
+                    for (StackTraceElement e : main.getStackTrace()) {
+                        if (!e.getClassName().startsWith("com.kotokey")) continue;
+                        where.append(n == 0 ? " in " : " ← ").append(e.getClassName().replace("com.kotokey.ime.", ""))
+                                .append('.').append(e.getMethodName()).append(':').append(e.getLineNumber());
+                        if (++n == 4) break;
+                    }
+                    while (ran.get() == 0 && watching) Thread.sleep(100);
+                } catch (InterruptedException e) { return; }
+                long stall = (ran.get() == 0 ? SystemClock.uptimeMillis() : ran.get()) - sent;
+                CrashLog.event(this, "freeze", String.format(Locale.US,
+                        "keyboard didn't respond for %.1f s%s", stall / 1000.0, where));
+            }
+        }, "kotokey-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
+
+    private void stopWatchdog() {
+        watching = false;
+        if (watchdog != null) watchdog.interrupt();
+        watchdog = null;
+    }
 
     private void scheduleRefresh() {
         handler.removeCallbacks(refreshAfterKeys);
@@ -1776,6 +1856,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String lastAutoOriginal = "";
     private String previousCompletedWord = "";
     private String lastAutoCorrected = "";
+    /** {typed, fixed} when the last space also fixed the word before ("its fine" → "it's fine"). */
+    private String[] lastContraction;
 
     private void backspace() {
         InputConnection ic = getCurrentInputConnection();
@@ -1798,7 +1880,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 ic.deleteSurroundingText(lastAutoCorrected.length() + 1, 0);
                 ic.commitText(lastAutoOriginal, 1);
                 ic.endBatchEdit();
-                AdaptiveLearning.reject(this, lastAutoOriginal, lastAutoCorrected);
+                if (lastContraction != null && lastAutoOriginal.startsWith(lastContraction[0] + " ")) AdaptiveLearning.reject(this, lastContraction[0], lastContraction[1]);
+                else AdaptiveLearning.reject(this, lastAutoOriginal, lastAutoCorrected);
+                lastContraction = null;
                 decoded = null;
                 lastAutoOriginal = "";
                 lastAutoCorrected = "";
@@ -1857,7 +1941,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String pendingCorrection(String typed, Autocorrect.Result ready, boolean mayDecode) {
         if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty() || !correctableField()) return null;
         if (!typed.equals("i") && afterHandleOrNumber(typed)) return null;
-        String fix = typed.equals("i") ? "I" : WordSuggestions.knownTypo(typed);
+        if (Contractions.keepsTyped(previousCompletedWord, typed)) return null;
+        String fix = typed.equals("i") ? "I" : Contractions.alone(previousCompletedWord, typed);
+        if (fix == null) fix = WordSuggestions.knownTypo(typed);
         if (fix == null) {
             Autocorrect.Result result = ready != null ? ready : mayDecode ? decodeCurrent(typed) : null;
             if (result != null && result.correction != null) fix = Autocorrect.display(result.correction.word);
@@ -1889,18 +1975,63 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     private void autoCorrectLastWord() {
+        lastContraction = null;
         String old = currentEnglishWord();
         String corrected = pendingCorrection(old);
-        if (corrected == null) return;
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) {
+        if (ic == null) return;
+        String word = corrected == null ? old : corrected;
+        // "its fine" → "it's fine": the word before this one, now that we know what follows it.
+        String[] fixBefore = contractionBefore(ic, old, word);
+        if (fixBefore != null) {
+            String original = fixBefore[0] + " " + old, replaced = fixBefore[1] + " " + word;
             ic.beginBatchEdit();
-            ic.deleteSurroundingText(old.length(), 0);
-            ic.commitText(corrected, 1);
+            ic.deleteSurroundingText(original.length(), 0);
+            ic.commitText(replaced, 1);
             ic.endBatchEdit();
-            lastAutoOriginal = old;
-            lastAutoCorrected = corrected;
+            lastAutoOriginal = original;
+            lastAutoCorrected = replaced;
+            lastContraction = fixBefore;
+            return;
         }
+        if (corrected == null) return;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(old.length(), 0);
+        ic.commitText(corrected, 1);
+        ic.endBatchEdit();
+        lastAutoOriginal = old;
+        lastAutoCorrected = corrected;
+    }
+
+    /** The {typed, fixed} word before {@code current} when it's a missing apostrophe, or null. */
+    private String[] contractionBefore(InputConnection ic, String current, String next) {
+        if (!autoCorrect || privateField || japaneseInput || symbols || current.isEmpty() || !correctableField()) return null;
+        CharSequence raw = ic.getTextBeforeCursor(60, 0);
+        if (raw == null) return null;
+        String s = raw.toString();
+        if (!s.endsWith(current)) return null;
+        s = s.substring(0, s.length() - current.length());
+        if (!s.endsWith(" ") || s.endsWith("  ")) return null;
+        s = s.substring(0, s.length() - 1);
+        int i = s.length();
+        while (i > 0 && Character.isLetter(s.charAt(i - 1))) i--;
+        String word = s.substring(i);
+        if (word.isEmpty() || (i > 0 && s.charAt(i - 1) == '\'')) return null;
+        // The word before it, or "" at the start of a sentence.
+        String rest = s.substring(0, i);
+        String before = "";
+        int j = rest.length();
+        while (j > 0 && rest.charAt(j - 1) == ' ') j--;
+        if (j > 0 && Character.isLetter(rest.charAt(j - 1))) {
+            int k = j;
+            while (k > 0 && (Character.isLetter(rest.charAt(k - 1)) || rest.charAt(k - 1) == '\'')) k--;
+            before = rest.substring(k, j);
+        } else if (j > 0 && ".!?\n".indexOf(rest.charAt(j - 1)) < 0) {
+            return null;    // after a comma, a number or a symbol: not sure, leave it
+        }
+        String fix = Contractions.beforeNext(before, word, next);
+        if (fix == null || fix.equals(word) || AdaptiveLearning.rejected(this, word, fix)) return null;
+        return new String[] {word, fix};
     }
 
     // ----- Suggestion strip ------------------------------------------------------------------
@@ -2240,8 +2371,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 askNatural(tp, formats, i + 1, source, toJapanese, style, key, version);
                 return;
             }
+            CrashLog.setStatus(this, "Last natural translation", error != null ? "failed" + (info == null ? "" : " · " + info)
+                    : (clean != null ? "ok · " : "unusable answer · ") + info);
             if (clean != null) aiTranslations.put(key, clean);
-            else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer: " + text);
+            else Smart.noteError(this, "natural translation", error != null ? error : "unusable answer (" + (text == null ? 0 : text.length()) + " characters)");
             if (version != requestVersion || smartTranslation) return;
             if (clean != null) {
                 latestTranslation = clean;

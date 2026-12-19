@@ -28,6 +28,7 @@ public class AutocorrectQualityTest {
         assertTrue(unknown.toString(), unknown.keepRate() >= 45);
         AutocorrectBenchmark.Score sentences = AutocorrectBenchmark.sentences("heldout_sentences.tsv", new ArrayList<>());
         assertEquals(sentences.toString(), 100.0, sentences.keepRate(), 0.001);
+        assertTrue(sentences.toString(), sentences.fixRate() >= 84);
     }
 
     @Test public void formsOfDictionaryWordsAreWords() {

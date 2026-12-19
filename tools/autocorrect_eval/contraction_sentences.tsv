@@ -1,0 +1,48 @@
+# Missing apostrophes: typed<TAB>wanted. Written for v0.10.6 alongside the rules, so this is a
+# check that the rules do what they say, not an unseen test. Half the lines are correct text
+# that must not change.
+# --- should change
+its fine dont worry	it's fine don't worry
+its not a big deal	it's not a big deal
+lol its so cold	lol it's so cold
+its been a long day	it's been a long day
+i think its gonna rain	I think it's gonna rain
+its me	it's me
+your so funny	you're so funny
+your welcome	you're welcome
+your not wrong	you're not wrong
+i hope your doing ok	I hope you're doing ok
+if your free call me	if you're free call me
+your a legend	you're a legend
+were going to be late	we're going to be late
+yeah were almost done	yeah we're almost done
+were not ready	we're not ready
+ok were here	ok we're here
+id like that	I'd like that
+ill be there soon	I'll be there soon
+ok ill call you	ok I'll call you
+yall are crazy	y'all are crazy
+lets go	let's go
+hed never say that	he'd never say that
+# --- must stay as typed
+the dog wants its toy	the dog wants its toy
+the company lost its way	the company lost its way
+its own problem	its own problem
+what is your name	what is your name
+your mom called	your mom called
+i love your new car	i love your new car
+thanks for your help	thanks for your help
+your good friend	your good friend
+is that your bag	is that your bag
+they were going home	they were going home
+we were so tired	we were so tired
+if you were here	if you were here
+were there any left	were there any left
+the kids were not happy	the kids were not happy
+i feel ill	i feel ill
+she was very ill	she was very ill
+he lets me drive	he lets me drive
+she never lets us win	she never lets us win
+my ID card	my ID card
+your time is up	your time is up
+its color is red	its color is red

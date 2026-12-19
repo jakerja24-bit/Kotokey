@@ -30,6 +30,18 @@ Other changes in 0.10.5:
 
 Undoing a correction with backspace still restores your word, and that correction isn't made again.
 
+**Missing apostrophes (0.10.6).** Most need nothing special: "dont", "im" and "youre" aren't
+words, so the search finds "don't", "I'm" and "you're". The hard ones are real words, and the
+word-pair table can't separate them because its source dropped apostrophes. `Contractions.java`
+has narrow hand-written rules:
+- When you finish the word *after* "its", "your" or "were", that word decides: "its fine" →
+  "it's fine", "your welcome" → "you're welcome", "when your free" → "when you're free",
+  "were going" → "we're going" at the start of a sentence. "The dog wants its toy", "your good
+  friend", "they were going" and "Were there any left?" stay. Backspace right after puts both
+  words back and stops that fix.
+- The word before decides "ill" ("I'll", but "I feel ill"), "lets" ("let's", but "he lets me"),
+  and "id" ("I'd", but "ID" in capitals). "yall" → "y'all", "hed" → "he'd".
+
 ## Benchmark
 Run it with `AutocorrectBenchmark` (app unit-test sources). The data is in `tools/autocorrect_eval/`.
 `AutocorrectQualityTest` fails the build if the numbers drop.
@@ -48,28 +60,33 @@ The sets:
 
 Every parameter was chosen on the dev sets.
 
-| Set | Before (0.10.4) | After (0.10.5) |
-|---|---|---|
-| Simulated typos fixed, common (seen) pairs | 81.9% | **84.4%** |
-| Simulated typos fixed, rarer (unseen) pairs | **80.8%** | 76.9% |
-| Correctly typed dictionary words changed | 0% | 0% |
-| Dev misspellings fixed | 89.0% | 89.0% |
-| Unknown valid words left alone (dev) | 37.3% | **47.1%** |
-| Unknown valid words left alone (**held-out**) | 35.7% | **46.2%** |
-| **Held-out sentences**: typos fixed | 39/51 | 39/51 |
-| **Held-out sentences**: correct words changed | 0/235 | 0/235 |
+| Set | Before (0.10.4) | 0.10.5 | 0.10.6 |
+|---|---|---|---|
+| Simulated typos fixed, common (seen) pairs | 81.9% | **84.4%** | 84.2% |
+| Simulated typos fixed, rarer (unseen) pairs | **80.8%** | 76.9% | not re-run |
+| Correctly typed dictionary words changed | 0% | 0% | 0% |
+| Dev misspellings fixed | 89.0% | 89.0% | 89.0% |
+| Unknown valid words left alone (dev) | 37.3% | **47.1%** | 47.1% |
+| Unknown valid words left alone (**held-out**) | 35.7% | **46.2%** | 46.2% |
+| **Held-out sentences**: typos fixed | 39/51 | 39/51 | **44/51** |
+| **Held-out sentences**: correct words changed | 0/235 | 0/235 | 0/235 |
 
 What this means:
-- Autocorrect now leaves alone noticeably more words it doesn't know, and fixes slightly more
-  slips in common words.
-- The price is fewer fixes for typos of rare words, which it now trusts less.
-- On the held-out sentences it's a tie (39 of 51 both). One miss changed kind: "probly" used
+- 0.10.5 leaves alone noticeably more words it doesn't know, and fixes slightly more slips in
+  common words. The price is fewer fixes for typos of rare words, which it now trusts less.
+- 0.10.5 tied on the held-out sentences (39 of 51 both). One miss changed kind: "probly" used
   to be left as it was, and is now changed to "problem", which is wrong.
+- 0.10.6 fixes the 5 apostrophe misses in the held-out sentences. Be careful with that number:
+  I had seen those sentences when writing the rules, and "when your free" led to one rule.
+  The 3 fewer simulated fixes are typos that now become a contraction ("id" meant as "is" now
+  becomes "I'd").
+- `contraction_sentences.tsv` checks the rules on 43 sentences, half of them correct text that
+  must not change. All 43 pass, but they were written together with the rules.
 
 ## Known limitations
-- **Apostrophe words by context:** "its fine", "were almost", "your free". "its"/"it's",
-  "were"/"we're" and "your"/"you're" are all real words. The word-pair table has no apostrophes,
-  so context can't pick between them. 5 of the 12 held-out misses are this.
+- **Apostrophe words by context** are hand-written rules that see one word on each side.
+  They miss cases outside their word lists ("its huge" stays) and can't tell "your fine print"
+  from "you're fine". "its" and "your" before a describing word only change in clear cases.
 - **Typos that are real dictionary entries** ("se", "mich", "ther"→"the") aren't fixed, or are
   fixed to the wrong word.
 - **Informal spellings** ("tonite", "probly") aren't known.

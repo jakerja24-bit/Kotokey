@@ -63,6 +63,21 @@ public final class AutocorrectBenchmark {
         return fix == null ? typed : fix;
     }
 
+    /** What the keyboard leaves for each word, including "its fine" → "it's fine" on the next space. */
+    static String[] finalSentence(String[] typed) {
+        String[] out = new String[typed.length];
+        String prev = "";
+        for (int i = 0; i < typed.length; i++) {
+            out[i] = finalWord(typed[i], null, prev);
+            if (i > 0) {
+                String fix = Contractions.beforeNext(i > 1 ? out[i - 2] : "", out[i - 1], out[i]);
+                if (fix != null) out[i - 1] = fix;
+            }
+            prev = out[i].toLowerCase(Locale.ROOT);
+        }
+        return out;
+    }
+
     static void tally(Score s, String typed, String intended, String result) {
         boolean ok = result.toLowerCase(Locale.ROOT).equals(intended.toLowerCase(Locale.ROOT));
         if (typed.toLowerCase(Locale.ROOT).equals(intended.toLowerCase(Locale.ROOT))) { s.right++; if (ok) s.kept++; }
@@ -183,12 +198,10 @@ public final class AutocorrectBenchmark {
             if (line.startsWith("#") || line.trim().isEmpty()) continue;
             String[] p = line.split("\t");
             String[] typed = p[0].split(" "), want = p[1].split(" ");
-            String prev = "";
+            String[] out = finalSentence(typed);
             for (int i = 0; i < typed.length && i < want.length; i++) {
-                String r = finalWord(typed[i], null, prev);
-                tally(s, typed[i], want[i], r);
-                if (!r.equalsIgnoreCase(want[i])) misses.add(typed[i] + "→" + r + " (want " + want[i] + ")");
-                prev = r.toLowerCase(Locale.ROOT);
+                tally(s, typed[i], want[i], out[i]);
+                if (!out[i].equalsIgnoreCase(want[i])) misses.add(typed[i] + "→" + out[i] + " (want " + want[i] + ")");
             }
         }
         return s;

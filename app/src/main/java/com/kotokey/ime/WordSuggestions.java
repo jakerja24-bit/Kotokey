@@ -134,7 +134,9 @@ final class WordSuggestions {
                                 String previous, Autocorrect.History history) {
         if (typed.isEmpty()) return null;
         if (typed.equals("i")) return "I";
-        String fix = knownTypo(typed);
+        String fix = Contractions.alone(previous, typed);
+        if (fix != null && fix.equals(typed)) return null;
+        if (fix == null) fix = knownTypo(typed);
         if (fix == null) {
             Autocorrect.Result result = engine.decode(typed, taps, previous, history);
             if (result.correction != null) fix = Autocorrect.display(result.correction.word);

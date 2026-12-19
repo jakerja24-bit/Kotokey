@@ -572,18 +572,27 @@ public final class MainActivity extends Activity {
 
         ui.category("Help");
         ui.card();
-        int crashes = CrashLog.count(this);
-        ui.row("Report a problem", "Copies your phone model, KotoKey version and crash log (no typed text), then opens GitHub", () -> {
+        int crashes = CrashLog.count(this), problems = CrashLog.eventCount(this);
+        ui.row("Copy diagnostics", "Phone model, KotoKey version, model status, recent problems and crashes. Nothing you typed. Paste it to whoever is helping you", () -> {
+            copy("KotoKey diagnostics", CrashLog.report(this));
+            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
+        });
+        ui.row("Report a problem", "Copies the same diagnostics, then opens GitHub", () -> {
             copy("KotoKey report", CrashLog.report(this));
             Toast.makeText(this, "Details copied: paste them into the report", Toast.LENGTH_LONG).show();
             openUrl("https://github.com/jakerja24-bit/Kotokey/issues/new");
         });
-        ui.valueRow("Crash log", crashes == 0 ? "No crashes recorded" : crashes + " recorded on this phone", crashes == 0 ? "" : "View", crashes == 0 ? null : () ->
-                new AlertDialog.Builder(this).setTitle("Crash log")
-                        .setMessage(CrashLog.read(this).length() > 6000 ? "…" + CrashLog.read(this).substring(CrashLog.read(this).length() - 6000) : CrashLog.read(this))
-                        .setPositiveButton("Copy", (d, w) -> { copy("KotoKey crash log", CrashLog.report(this)); Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show(); })
-                        .setNeutralButton("Clear", (d, w) -> { CrashLog.clear(this); aboutPage(); })
-                        .setNegativeButton("Close", null).show());
+        String summary = crashes == 0 && problems == 0 ? "Nothing recorded"
+                : crashes + (crashes == 1 ? " crash" : " crashes") + " · " + problems + (problems == 1 ? " problem" : " problems");
+        ui.valueRow("Problem log", summary, crashes + problems == 0 ? "" : "View", crashes + problems == 0 ? null : () -> {
+            String text = CrashLog.report(this);
+            if (text.length() > 8000) text = "…" + text.substring(text.length() - 8000);
+            new AlertDialog.Builder(this).setTitle("Problem log")
+                    .setMessage(text)
+                    .setPositiveButton("Copy", (d, w) -> { copy("KotoKey diagnostics", CrashLog.report(this)); Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show(); })
+                    .setNeutralButton("Clear", (d, w) -> { CrashLog.clear(this); aboutPage(); })
+                    .setNegativeButton("Close", null).show();
+        });
         ui.category("Credits");
         ui.card();
         ui.note("English word list: wordfreq (CC BY-SA 4.0) filtered with SCOWL. Japanese: JMdict, JMnedict and KANJIDIC2 © EDRDG (CC BY-SA 4.0). "

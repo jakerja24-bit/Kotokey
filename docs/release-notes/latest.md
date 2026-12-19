@@ -1,6 +1,6 @@
-# KotoKey v0.10.5 — More natural translations
+# KotoKey v0.10.6 — More natural translations
 
-versionCode 27 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 28 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -13,6 +13,15 @@ The built-in offline translator works word by word, so messages came out literal
 - No feminine endings (わ, のよ, かしら) in any style.
 - Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**New in 0.10.6: apostrophes**
+- "its fine" becomes "it's fine", "your welcome" → "you're welcome", "were going" → "we're going". The keyboard decides when you finish the next word, so "the dog wants its toy", "your mom" and "they were going" stay. Backspace right after puts it back, and that fix stops.
+- "id" → "I'd", "ill" → "I'll" (but "I feel ill"), "yall" → "y'all", "hed" → "he'd". "He lets me" and "ID" stay.
+- On the 60 test sentences it now fixes 44 of 51 typos (was 39), still without changing a correct word.
+
+**New in 0.10.6: diagnostics**
+- Settings → About → **Copy diagnostics** copies a report to paste to me: phone, Android version, RAM and storage, model status, how the last natural translation went, and recent problems and crashes.
+- New problem log: model errors, keys slower than 0.15 s, and freezes over 2 s, with where in KotoKey's code it was stuck. It stays on your phone until you copy it, and never includes what you typed.
 
 **New in 0.10.5 (build 27): faster typing response**
 - Each key press now does only what the next key needs: the letter goes in and Shift updates. The suggestion bar and translation update right after, and fast typing shares one update instead of one per key.

@@ -100,6 +100,7 @@ final class Smart {
         lastError = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date())
                 + " " + what + ": " + message;
         if (c != null) prefs(c).edit().putString("last_error", lastError).apply();
+        CrashLog.event(c, what, message);
     }
 
     static String lastError(Context c) {
