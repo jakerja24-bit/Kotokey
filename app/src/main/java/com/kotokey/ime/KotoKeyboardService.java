@@ -159,6 +159,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String latestTranslation = "";
     /** The translation bar shows Smart mode's (on-device AI) version. */
     private boolean smartTranslation;
+    private AudioManager audio;
     /** Backspace held: this many single-letter repeats (60 ms each, after 380 ms) before whole words. */
     static final int WORD_REPEAT_AFTER = 45;
     /** Backspace slide-to-select starts after this many dp. */
@@ -300,6 +301,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     @Override public void onDestroy() {
         SmartActivity.closedListener = null;
+        decoder.shutdownNow();
+        destroyKeyPopup();
         requestVersion++;
         if (pendingTranslate != null) handler.removeCallbacks(pendingTranslate);
         if (pendingNatural != null) handler.removeCallbacks(pendingNatural);
@@ -371,7 +374,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     @Override public void onFinishInputView(boolean finishingInput) {
         touchModel.save(this);
         stopVoice();
-        dismissKeyPopup();
+        destroyKeyPopup();
         dismissAlternates();
         super.onFinishInputView(finishingInput);
     }
@@ -1086,20 +1089,46 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     // ----- Popups ----------------------------------------------------------------------------
 
+    /**
+     * The letter preview above the finger. One window is made once and moved from key to key:
+     * adding and removing a window on every press was the slowest part of a keystroke.
+     */
+    private TextView keyPreview;
+    private int keyPreviewColor;
+
     private void showKeyPopup(View anchor, String label) {
-        dismissKeyPopup();
-        TextView preview = toolbarButton(label, keyText);
-        preview.setTextSize(27);
-        preview.setBackground(round(pressedColor(keyColor), 9));
-        keyPopup = new PopupWindow(preview, dp(49), dp(58), false);
-        keyPopup.setBackgroundDrawable(round(pressedColor(keyColor), 9));
-        keyPopup.setOutsideTouchable(false);
-        keyPopup.setTouchable(false);
-        try { keyPopup.showAsDropDown(anchor, (anchor.getWidth() - dp(49))/2, -dp(112)); }
-        catch (Exception ignored) {}
+        if (anchor.getWindowToken() == null) return;
+        int x = (anchor.getWidth() - dp(49)) / 2, y = -dp(112);
+        try {
+            if (keyPopup == null || keyPreview == null || keyPreviewColor != keyColor) {
+                destroyKeyPopup();
+                keyPreview = toolbarButton(label, keyText);
+                keyPreview.setTextSize(27);
+                keyPreview.setBackground(round(pressedColor(keyColor), 9));
+                keyPreviewColor = keyColor;
+                keyPopup = new PopupWindow(keyPreview, dp(49), dp(58), false);
+                keyPopup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+                keyPopup.setOutsideTouchable(false);
+                keyPopup.setTouchable(false);
+                keyPopup.setAnimationStyle(0);
+            }
+            keyPreview.setText(label);
+            keyPreview.setVisibility(View.VISIBLE);
+            if (keyPopup.isShowing()) keyPopup.update(anchor, x, y, dp(49), dp(58));
+            else keyPopup.showAsDropDown(anchor, x, y);
+        } catch (Exception e) {
+            destroyKeyPopup();
+        }
     }
+
+    /** Hide the preview (the window stays, invisible, for the next key). */
     private void dismissKeyPopup() {
-        if (keyPopup != null) { keyPopup.dismiss(); keyPopup = null; }
+        if (keyPreview != null) keyPreview.setVisibility(View.INVISIBLE);
+    }
+
+    private void destroyKeyPopup() {
+        if (keyPopup != null) { try { keyPopup.dismiss(); } catch (Exception ignored) {} keyPopup = null; }
+        keyPreview = null;
     }
 
     /** Gboard-style long-press bar. Slide along it and release to pick; the first option is preselected. */
@@ -1420,7 +1449,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             try { performHapticFeedbackSafe(); } catch (Exception ignored) {}
         }
         if (sound) {
-            try { ((AudioManager)getSystemService(AUDIO_SERVICE)).playSoundEffect(AudioManager.FX_KEY_CLICK, 0.35f); }
+            try {
+                if (audio == null) audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+                audio.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.35f);
+            }
             catch (Exception ignored) {}
         }
     }
@@ -1578,9 +1610,17 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     ic.commitText(str, 1);
                 }
         }
-        renderSuggestions();
-        queueTranslation();
+        // Only what the next key needs happens now (Shift for the next letter); the suggestion
+        // strip and translation follow a moment later, once per burst of fast typing.
         updateAutoShift();
+        scheduleRefresh();
+    }
+
+    private final Runnable refreshAfterKeys = () -> { renderSuggestions(); queueTranslation(); };
+
+    private void scheduleRefresh() {
+        handler.removeCallbacks(refreshAfterKeys);
+        handler.post(refreshAfterKeys);
     }
 
     private void clearTaps() {
@@ -1617,6 +1657,52 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             while (wordTaps.size() > key.length()) wordTaps.remove(wordTaps.size() - 1);
             decoded = null;
         } else if (!key.contentEquals(wordTapLetters)) clearTaps();
+    }
+
+    private final java.util.concurrent.ExecutorService decoder = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "kotokey-autocorrect");
+        t.setDaemon(true);
+        return t;
+    });
+    private String decodingWord;
+    private int decodingTaps = -2;
+    private List<String> lastStripOptions = new ArrayList<>();
+
+    /**
+     * For the suggestion strip: the decode of {@code word} if it's ready, else null after starting
+     * it on a background thread (the strip redraws when it's done). Space still decodes
+     * synchronously through {@link #decodeCurrent}, so corrections never depend on timing.
+     */
+    private Autocorrect.Result decodeForStrip(String word) {
+        List<float[]> taps = tapsFor(word);
+        int count = taps == null ? -1 : taps.size();
+        if (decoded != null && word.equals(decodedWord) && count == decodedTaps) return decoded;
+        if (word.equals(decodingWord) && count == decodingTaps) return null;
+        decodingWord = word;
+        decodingTaps = count;
+        final Autocorrect eng = engine();
+        final String prev = previousCompletedWord;
+        final Autocorrect.History history = AdaptiveLearning.history(this);
+        try {
+            decoder.execute(() -> {
+                Autocorrect.Result result;
+                try { result = eng.decode(word, taps, prev, history); }
+                catch (RuntimeException e) { result = null; }   // dictionary changed mid-search: skip
+                final Autocorrect.Result done = result;
+                handler.post(() -> {
+                    if (word.equals(decodingWord) && count == decodingTaps) { decodingWord = null; decodingTaps = -2; }
+                    if (done == null) return;
+                    List<float[]> now = tapsFor(word);
+                    if (!word.equals(currentEnglishWord()) || (now == null ? -1 : now.size()) != count) return;
+                    decoded = done; decodedWord = word; decodedTaps = count;
+                    renderSuggestions();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            decodingWord = null;
+            return decodeCurrent(word);
+        }
+        return null;
     }
 
     private Autocorrect.Result decodeCurrent(String word) {
@@ -1765,13 +1851,16 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     /** The correction space would apply, or null. */
-    private String pendingCorrection(String typed) {
+    private String pendingCorrection(String typed) { return pendingCorrection(typed, null, true); }
+
+    /** @param ready a decode of {@code typed} already done, or null; {@code mayDecode} false: don't search now. */
+    private String pendingCorrection(String typed, Autocorrect.Result ready, boolean mayDecode) {
         if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty() || !correctableField()) return null;
         if (!typed.equals("i") && afterHandleOrNumber(typed)) return null;
         String fix = typed.equals("i") ? "I" : WordSuggestions.knownTypo(typed);
         if (fix == null) {
-            Autocorrect.Result result = decodeCurrent(typed);   // cached for the suggestion strip
-            if (result.correction != null) fix = Autocorrect.display(result.correction.word);
+            Autocorrect.Result result = ready != null ? ready : mayDecode ? decodeCurrent(typed) : null;
+            if (result != null && result.correction != null) fix = Autocorrect.display(result.correction.word);
         }
         if (fix == null || fix.equals(typed)) return null;
         if (AdaptiveLearning.rejected(this, typed, fix)) return null;
@@ -1859,12 +1948,21 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         // 2. Mid-word: Gboard's three slots. Middle = what space will commit.
         String prefix = english ? currentEnglishWord() : "";
         if (english && !prefix.isEmpty()) {
-            String correction = pendingCorrection(prefix);
+            Autocorrect.Result ready = decodeForStrip(prefix);
+            String correction = pendingCorrection(prefix, ready, false);
             List<String> options = new ArrayList<>();
-            // Same ranking as autocorrect: touch points, word frequency, your history.
-            for (Autocorrect.Candidate c : decodeCurrent(prefix).candidates) {
-                if (options.size() >= 4) break;
-                addCandidate(options, WordSuggestions.matchCase(Autocorrect.display(c.word), prefix), prefix, correction);
+            if (ready != null) {
+                // Same ranking as autocorrect: touch points, word frequency, your history.
+                for (Autocorrect.Candidate c : ready.candidates) {
+                    if (options.size() >= 4) break;
+                    addCandidate(options, WordSuggestions.matchCase(Autocorrect.display(c.word), prefix), prefix, correction);
+                }
+                lastStripOptions = new ArrayList<>(options);
+            } else {
+                // Still searching (a few ms): keep the earlier suggestions that still fit.
+                for (String o : lastStripOptions)
+                    if (o.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT)) && !o.equalsIgnoreCase(prefix))
+                        addCandidate(options, WordSuggestions.matchCase(o, prefix), prefix, correction);
             }
             boolean known = WordSuggestions.isKnown(prefix) || prefix.length() == 1;
             String literal = known ? prefix : "“" + prefix + "”";

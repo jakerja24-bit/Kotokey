@@ -1,6 +1,6 @@
 # KotoKey v0.10.5 — More natural translations
 
-versionCode 26 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
+versionCode 27 · installs over v0.9.x and the v0.10 test builds (no need to uninstall).
 
 The built-in offline translator works word by word, so messages came out literal: repeated 俺は, polite and casual endings mixed in one sentence, and "doesn't sound natural" translated as a sound you can't hear. This release changes the whole translation pipeline.
 
@@ -13,6 +13,12 @@ The built-in offline translator works word by word, so messages came out literal
 - No feminine endings (わ, のよ, かしら) in any style.
 - Japanese → English understands common slang (それな, マジで, めっちゃ, ぴえん…).
 - The share-sheet translator and the floating bubble use the same improvements, including your style.
+
+**New in 0.10.5 (build 27): faster typing response**
+- Each key press now does only what the next key needs: the letter goes in and Shift updates. The suggestion bar and translation update right after, and fast typing shares one update instead of one per key.
+- Autocorrect's search for the suggestion bar runs in the background, so it no longer holds up the next key. Space still corrects immediately.
+- The key preview bubble is reused instead of being created for every press.
+- Not yet measured on a phone; please tell me if it feels any different.
 
 **New in 0.10.5: backspace stops eating whole words**
 - After a swiped word, backspace removes one letter, not the whole word. To swap the whole word, tap an alternative on the strip.
