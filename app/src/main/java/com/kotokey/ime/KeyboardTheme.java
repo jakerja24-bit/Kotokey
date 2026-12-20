@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 /** Keyboard colour themes: Gboard-inspired dark and light, KotoKey Classic and Modern, or your own colours. */
 final class KeyboardTheme {
     static final String[] KEYS = {"gboard_dark", "gboard_light", "modern", "classic", "custom"};
-    static final String[] NAMES = {"Gboard dark (default)", "Gboard light", "KotoKey Modern", "KotoKey Classic", "Custom colours"};
+    static final String[] NAMES = {"Dark (default)", "Light", "KotoKey Modern", "KotoKey Classic", "Custom colours"};
 
     final boolean light;
     final int surface, key, special, accent, text, accentText;
@@ -29,13 +29,29 @@ final class KeyboardTheme {
     }
 
     /** The theme the settings select. Older versions' "Modern" and "Light keys" switches still apply. */
-    static KeyboardTheme resolve(SharedPreferences p) {
+    static KeyboardTheme resolve(SharedPreferences p) { return resolve(p, true); }
+
+    /** The selected theme; without Premium, a Premium theme falls back to Dark or Light (and is kept for later). */
+    static KeyboardTheme resolve(SharedPreferences p, boolean premium) {
+        String name = selected(p);
+        if (!premium && !name.equals("gboard_dark") && !name.equals("gboard_light")) {
+            boolean light = name.equals("custom") ? p.getBoolean("c_light", false) : named(name).light;
+            return named(light ? "gboard_light" : "gboard_dark");
+        }
+        return resolveNamed(p, name);
+    }
+
+    static String selected(SharedPreferences p) {
         String name = p.getString("theme", null);
         if (name == null) {
             if (p.getBoolean("modern", false)) name = "modern";
             else if (p.getBoolean("light", false)) name = "gboard_light";
             else name = "gboard_dark";
         }
+        return name;
+    }
+
+    private static KeyboardTheme resolveNamed(SharedPreferences p, String name) {
         if (!name.equals("custom")) return named(name);
         KeyboardTheme base = named(p.getBoolean("c_light", false) ? "gboard_light" : "gboard_dark");
         int surface = p.getInt("c_surface", base.surface);

@@ -18,6 +18,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.nl.translate.Translator;
 
@@ -42,6 +45,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Android 13+: system Back goes through this callback (Android 16 no longer calls
+        // onBackPressed for apps that target it). Sub-pages go back to their parent page.
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         CrashLog.install(this);
         appearance = getSharedPreferences("appearance", MODE_PRIVATE);
         ui = new OneUi(this);
@@ -51,7 +59,8 @@ public final class MainActivity extends Activity {
         main();
         handleIntent(getIntent());
         // Daily update check; the main page shows a banner when a newer build is out.
-        UpdateCheck.checkIfDue(this, (newer, name, url, error) -> { if (newer && back == null) main(); });
+        if (BuildConfig.GITHUB_UPDATES)
+            UpdateCheck.checkIfDue(this, (newer, name, url, error) -> { if (newer && back == null) main(); });
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -61,19 +70,27 @@ public final class MainActivity extends Activity {
 
     private void handleIntent(Intent intent) {
         if (intent != null && intent.getBooleanExtra("request_microphone", false)) requestMicrophone();
+        if (intent != null && intent.getBooleanExtra("open_premium", false)) {
+            intent.removeExtra("open_premium");
+            page(this::premiumPage, true);
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
+        PlayBilling.refreshIfStale(this);
         if (current != null) current.run();   // refresh setup status after visiting Android settings
     }
 
-    @Override public void onBackPressed() {
+    @Override public void onBackPressed() { goBack(); }
+
+    private void goBack() {
         if (back != null) { Runnable b = back; back = null; b.run(); }
-        else super.onBackPressed();
+        else finish();
     }
 
     private void page(Runnable builder, boolean sub) {
+        premiumShowing = false;
         current = builder;
         back = sub ? this::main : null;
         builder.run();
@@ -82,6 +99,7 @@ public final class MainActivity extends Activity {
     // ----- Main list --------------------------------------------------------------------------
 
     private void main() {
+        premiumShowing = false;
         current = this::main;
         back = null;
         ui.clear();
@@ -104,6 +122,12 @@ public final class MainActivity extends Activity {
         updateBanner();
         smartBanner();
 
+        ui.card();
+        boolean premium = Premium.isPremium(this);
+        ui.row(premium ? "KotoKey Premium ✓" : "KotoKey Premium",
+                !BuildConfig.PREMIUM_GATED ? (Premium.simulateFree(this) ? "Previewing the free plan" : "Everything is unlocked in this build")
+                        : premium ? "Thank you! Manage your subscription"
+                        : "All translation styles, unlimited learning and themes", () -> page(this::premiumPage, true));
         ui.card();
         ui.row("Smart mode ✨", Smart.describe(Smart.status()) , () -> page(this::smartPage, true));
         ui.row("Natural translation model", NaturalModel.supported() ? NaturalModel.describe(this)
@@ -226,11 +250,16 @@ public final class MainActivity extends Activity {
         String style = JapaneseStyle.current(this);
         for (int i = 0; i < JapaneseStyle.KEYS.length; i++) {
             final String key = JapaneseStyle.KEYS[i];
-            ui.valueRow(JapaneseStyle.NAMES[i], JapaneseStyle.DESCRIPTIONS[i], key.equals(style) ? "✓" : "", () -> {
+            boolean allowed = Premium.styleAllowed(this, key);
+            ui.valueRow(JapaneseStyle.NAMES[i], JapaneseStyle.DESCRIPTIONS[i], key.equals(style) ? "✓" : allowed ? "" : "🔒", () -> {
+                if (!allowed) { page(this::premiumPage, true); return; }
                 appearance.edit().putString("translation_style", key).apply();
                 translationPage();
             });
         }
+        if (!Premium.styleAllowed(this, JapaneseStyle.chosen(this)))
+            ui.note("You chose " + JapaneseStyle.NAMES[Math.max(0, java.util.Arrays.asList(JapaneseStyle.KEYS).indexOf(JapaneseStyle.chosen(this)))]
+                    + ", a Premium style, so translations use Neutral for now. Your choice comes back with Premium.");
         ui.note("The offline model writes neutral-polite Japanese; the style then adjusts endings, pronouns and set phrases (行きました → 行った, 私 → 俺). "
                 + "Most everyday sentences come out right, but it's a rule-based restyle, so unusual sentences keep the model's wording. "
                 + "With Smart mode ✨ on a supported phone, the on-device AI rewrites the translation in your style instead.");
@@ -246,8 +275,179 @@ public final class MainActivity extends Activity {
             startActivity(i);
         });
         ui.note("Select text in any app and choose KotoKey from the menu to translate it.");
-        ui.row("Floating translation bubble", "Optional: enable “KotoKey floating translator” in Accessibility. It reads on-screen text only when you tap it.",
-                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        ui.row("Floating translation bubble", "Optional: enable “KotoKey floating translator” in Accessibility. It reads on-screen text only when you tap it."
+                        + (Premium.isPremium(this) ? "" : " Free: " + Premium.FREE_BUBBLE_PER_DAY + " translations a day."),
+                this::bubbleDisclosure);
+    }
+
+    /** Google Play's prominent disclosure for the accessibility service, shown before Android's settings. */
+    private void bubbleDisclosure() {
+        new AlertDialog.Builder(this).setTitle("Floating translator uses Accessibility")
+                .setMessage("The floating translator is an Accessibility service. If you turn it on, KotoKey can:\n\n"
+                        + "• Read the text on your screen, only at the moment you tap the 文 ⇄ bubble, to translate it.\n"
+                        + "• Read the clipboard after you tap Copy in an app, to translate what you copied.\n"
+                        + "• Draw the bubble and the translation card over other apps.\n\n"
+                        + "The text is translated on your phone and shown to you. It is not saved, not sent to KotoKey or anyone else, "
+                        + "and not used for anything else. It is not an accessibility tool for disabilities.\n\n"
+                        + "You can turn it off at any time in Settings → Accessibility → KotoKey floating translator.")
+                .setPositiveButton("Agree and open settings", (d, w) -> {
+                    appearance.edit().putBoolean("bubble_disclosure_accepted", true).apply();
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
+                .setNegativeButton("No thanks", null).show();
+    }
+
+    // ----- Premium ----------------------------------------------------------------------------
+
+    private List<PlayBilling.Plan> plans = new ArrayList<>();
+    private String plansError;
+    private String selectedPlan = Premium.ANNUAL;
+    private boolean plansRequested;
+
+    private boolean premiumShowing;
+
+    private void premiumPage() {
+        ui.clear();
+        premiumShowing = true;
+        ui.header("KotoKey Premium", "Your keyboard stays free. Premium adds more.");
+        Entitlement e = EntitlementStore.load(this);
+        boolean premium = Premium.isPremium(this);
+
+        if (!BuildConfig.PREMIUM_GATED) {
+            ui.card();
+            ui.note("This is the GitHub build of KotoKey, so everything is already unlocked. Premium is sold in the Google Play version. "
+                    + "Google Play billing only works for apps installed from Google Play.");
+            ui.switchRow("Preview the free plan", "See what's locked without Premium. Nothing is deleted.",
+                    Premium.simulateFree(this), on -> { Premium.setSimulateFree(this, on); premiumPage(); });
+        } else if (premium) {
+            ui.card();
+            String plan = e.plan.equals(Premium.ANNUAL) ? "Annual plan" : e.plan.equals(Premium.MONTHLY) ? "Monthly plan" : "Subscription";
+            ui.note("✓ Premium is active. " + plan + ". " + (e.autoRenewing
+                    ? "It renews automatically until you cancel."
+                    : "You've cancelled: Premium stays on until the end of the period you've paid for, then the free plan continues."));
+        } else if (e.state == Entitlement.State.ON_HOLD) {
+            ui.card();
+            ui.note("Premium is paused because Google Play couldn't take the last payment (account hold), or you paused it. "
+                    + "Fix the payment method or resume in Google Play and Premium comes back. Nothing you saved is lost.");
+            ui.row("Fix payment in Google Play", null, () -> openUrl(Premium.MANAGE_URL));
+        } else if (e.state == Entitlement.State.PENDING) {
+            ui.card();
+            ui.note("Your payment is pending. Premium starts as soon as Google Play confirms it. You don't need to buy again.");
+        }
+
+        ui.category("What's included");
+        ui.card();
+        ui.note("Free, always:\n"
+                + "• The whole keyboard: glide typing, autocorrect, predictions, kana–kanji conversion\n"
+                + "• Offline English ⇄ Japanese translation in the Neutral style\n"
+                + "• Learning mode on the keyboard, flashcard reviews, new words, kana quizzes and phrases (up to " + Premium.FREE_CARD_LIMIT + " flashcards)\n"
+                + "• Dark and Light keyboard themes\n"
+                + "• " + Premium.FREE_BUBBLE_PER_DAY + " floating-bubble translations a day\n\n"
+                + "Premium:\n"
+                + "• Masculine, Casual, Polite, Formal and Romantic translation styles\n"
+                + "• Unlimited floating-bubble translations\n"
+                + "• Advanced practice: quizzes, sentence builder, kanji by level, practice chat\n"
+                + "• Personalised practice from the words you type\n"
+                + "• Unlimited flashcards\n"
+                + "• ✨ Grammar explanations and sentence checks (on phones with Smart mode)\n"
+                + "• Modern, Classic and custom-colour themes");
+
+        if (BuildConfig.PREMIUM_GATED && !premium) {
+            ui.category("Choose a plan");
+            if (!plansRequested) {
+                plansRequested = true;
+                PlayBilling.get(this).loadPlans((list, error) -> {
+                    plans = list;
+                    plansError = error;
+                    if (premiumShowing) premiumPage();
+                });
+            }
+            PlayBilling.Plan monthly = plan(Premium.MONTHLY), annual = plan(Premium.ANNUAL);
+            ui.card();
+            if (monthly == null && annual == null) {
+                ui.note(plansError != null ? plansError + "\n\nTap to try again." : "Loading prices from Google Play…");
+                if (plansError != null) ui.row("Try again", null, () -> { plansRequested = false; plansError = null; premiumPage(); });
+            } else {
+                int saving = monthly == null || annual == null ? -1
+                        : Premium.annualSavingPercent(monthly.priceMicros, monthly.currency, annual.priceMicros, annual.currency);
+                if (annual != null) planCard(annual, "Annual", annual.formattedPrice + " / year",
+                        Premium.perMonth(annual.priceMicros, annual.currency, java.util.Locale.getDefault()) + " / month",
+                        saving > 0 ? "BEST VALUE · SAVE " + saving + "%" : "BEST VALUE");
+                if (monthly != null) planCard(monthly, "Monthly", monthly.formattedPrice + " / month", null, null);
+                PlayBilling.Plan chosen = plan(selectedPlan) != null ? plan(selectedPlan) : annual != null ? annual : monthly;
+                ui.button("Subscribe · " + chosen.formattedPrice + (chosen.basePlanId.equals(Premium.ANNUAL) ? " / year" : " / month"), () -> {
+                    String err = PlayBilling.get(this).buy(this, chosen, (state, error) -> {
+                        if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                        else if (state.state == Entitlement.State.PENDING) Toast.makeText(this, "Payment pending. Premium starts when it's confirmed.", Toast.LENGTH_LONG).show();
+                        else if (state.premiumAt(System.currentTimeMillis())) Toast.makeText(this, "Welcome to KotoKey Premium!", Toast.LENGTH_LONG).show();
+                        premiumPage();
+                    });
+                    if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                });
+            }
+            ui.card();
+            ui.note("Prices are set by Google Play in your currency and include any taxes it adds. "
+                    + "Subscriptions renew automatically at the same price until you cancel. "
+                    + "Cancel any time in Google Play → Payments & subscriptions; Premium stays on until the end of the period you've paid for, "
+                    + "and then KotoKey continues on the free plan. Nothing you've saved is deleted. No free trial, no ads.");
+        }
+
+        if (BuildConfig.PREMIUM_GATED) {
+            ui.category("Your subscription");
+            ui.card();
+            ui.row("Restore purchases", "Bought Premium on another phone or reinstalled? Check Google Play again", () -> {
+                Toast.makeText(this, "Checking Google Play…", Toast.LENGTH_SHORT).show();
+                PlayBilling.get(this).refresh((state, error) -> {
+                    Toast.makeText(this, error != null ? error
+                            : state.premiumAt(System.currentTimeMillis()) ? "Premium restored ✓"
+                            : state.state == Entitlement.State.PENDING ? "Your payment is still pending"
+                            : state.state == Entitlement.State.ON_HOLD ? "Your subscription is on hold: fix the payment in Google Play"
+                            : "No active Premium subscription on this Google account", Toast.LENGTH_LONG).show();
+                    premiumPage();
+                });
+            });
+            ui.row("Manage subscription", "Change plan, update payment or cancel, in Google Play", () -> openUrl(Premium.MANAGE_URL));
+        }
+        ui.category("Legal");
+        ui.card();
+        ui.row("Privacy policy", null, () -> openUrl(Premium.PRIVACY_URL));
+        ui.row("Terms of service", null, () -> openUrl(Premium.TERMS_URL));
+    }
+
+    private PlayBilling.Plan plan(String id) {
+        for (PlayBilling.Plan p : plans) if (p.basePlanId.equals(id)) return p;
+        return null;
+    }
+
+    /** A selectable plan, One UI style: rounded card, accent outline when chosen. */
+    private void planCard(PlayBilling.Plan plan, String title, String price, String detail, String badge) {
+        boolean selected = plan.basePlanId.equals(selectedPlan) || plan(selectedPlan) == null && plan.basePlanId.equals(Premium.ANNUAL);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        android.graphics.drawable.GradientDrawable bg = ui.round(ui.cardColor, 20);
+        bg.setStroke(ui.dp(selected ? 2 : 1), selected ? OneUi.ACCENT : ui.dividerColor);
+        box.setBackground(bg);
+        if (badge != null) {
+            TextView b = ui.text(badge, 12, 0xffffffff);
+            b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            b.setPadding(ui.dp(8), ui.dp(2), ui.dp(8), ui.dp(2));
+            b.setBackground(ui.round(OneUi.ACCENT, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.bottomMargin = ui.dp(6);
+            box.addView(b, lp);
+        }
+        TextView t = ui.text((selected ? "◉  " : "○  ") + title, 18, ui.textColor);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        box.addView(t);
+        box.addView(ui.text(price, 16, ui.textColor));
+        if (detail != null && !detail.isEmpty()) box.addView(ui.text("≈ " + detail, 14, ui.summaryColor));
+        box.setOnClickListener(v -> { selectedPlan = plan.basePlanId; premiumPage(); });
+        box.setContentDescription(title + ", " + price + (badge == null ? "" : ", " + badge) + (selected ? ", selected" : ""));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = ui.dp(6);
+        lp.bottomMargin = ui.dp(6);
+        ui.custom(box);
     }
 
     // ----- Learning ---------------------------------------------------------------------------
@@ -412,12 +612,16 @@ public final class MainActivity extends Activity {
         if (theme == null) theme = appearance.getBoolean("modern", false) ? "modern" : appearance.getBoolean("light", false) ? "gboard_light" : "gboard_dark";
         for (int i = 0; i < KeyboardTheme.KEYS.length; i++) {
             final String key = KeyboardTheme.KEYS[i];
-            ui.valueRow(KeyboardTheme.NAMES[i], null, key.equals(theme) ? "✓" : "", () -> {
+            boolean allowed = Premium.themeAllowed(this, key);
+            ui.valueRow(KeyboardTheme.NAMES[i], allowed ? null : "Premium", key.equals(theme) ? (allowed ? "✓" : "✓ 🔒") : allowed ? "" : "🔒", () -> {
+                if (!allowed) { page(this::premiumPage, true); return; }
                 appearance.edit().putString("theme", key).apply();
                 appearancePage();
             });
         }
-        if ("custom".equals(theme)) {
+        if (!Premium.themeAllowed(this, theme))
+            ui.note("This theme is part of Premium, so the keyboard uses Dark or Light for now. It comes back with Premium.");
+        if ("custom".equals(theme) && Premium.themeAllowed(this, theme)) {
             ui.category("Custom colours");
             ui.card();
             colourRow("Background", "c_surface", KeyboardTheme.named("gboard_dark").surface);
@@ -432,7 +636,7 @@ public final class MainActivity extends Activity {
         slider("Key spacing", "spacing", 0, 6, 3, "");
         slider("Key rounding", "radius", 2, 18, 7, "");
         slider("Letter size", "font", 16, 28, 22, "");
-        ui.row("Reset to Gboard proportions", "Height 54, spacing 3, rounding 7", () -> {
+        ui.row("Reset to standard proportions", "Height 54, spacing 3, rounding 7", () -> {
             appearance.edit().remove("height").remove("spacing").remove("radius").remove("font").apply();
             appearancePage();
         });
@@ -544,8 +748,11 @@ public final class MainActivity extends Activity {
         ui.category("Privacy");
         ui.card();
         ui.note("No ads, no analytics, no accounts. Typing, autocorrect, kana–kanji conversion, dictionaries, translation and Smart mode all run on your phone. "
-                + "The app uses the internet only to download translation models and dictionary packs you choose, and to check GitHub for updates (you can turn that off). "
-                + "Nothing is learned from password fields. Your typing history, flashcards and clipboard history stay on this phone.");
+                + "The app uses the internet only to download translation models and dictionary packs you choose"
+                + (BuildConfig.GITHUB_UPDATES ? ", and to check GitHub for updates (you can turn that off). " : ", and for Google Play subscriptions (which never see what you type). ")
+                + "Nothing is learned from password fields or from fields that ask keyboards not to learn (such as incognito tabs). "
+                + "Your typing history, flashcards and clipboard history stay on this phone.");
+        ui.row("Privacy policy", null, () -> openUrl(Premium.PRIVACY_URL));
         ui.row("Forget my typing history", "Learned words, next-word predictions and conversion choices", () ->
                 new AlertDialog.Builder(this).setMessage("Forget what KotoKey has learned from your typing?")
                         .setPositiveButton("Forget", (d, w) -> {
@@ -555,6 +762,7 @@ public final class MainActivity extends Activity {
                             JapaneseEngine.clearSeen(this);
                             Toast.makeText(this, "Typing history cleared", Toast.LENGTH_SHORT).show();
                         }).setNegativeButton("Cancel", null).show());
+        if (BuildConfig.GITHUB_UPDATES) {
         ui.category("Updates");
         ui.card();
         TextView[] upd = new TextView[1];
@@ -569,6 +777,7 @@ public final class MainActivity extends Activity {
         ui.switchRow("Check automatically", "Once a day when you open KotoKey settings", UpdateCheck.autoEnabled(this), on -> UpdateCheck.setAuto(this, on));
         ui.row("Download page", UpdateCheck.RELEASES.replace("https://", ""), () -> openUrl(UpdateCheck.RELEASES));
         ui.note("New versions install over this one without uninstalling: your settings, models, packs and flashcards are kept.");
+        }
 
         ui.category("Help");
         ui.card();
@@ -617,6 +826,7 @@ public final class MainActivity extends Activity {
 
     /** A banner on the main page when a newer build is out. */
     private void updateBanner() {
+        if (!BuildConfig.GITHUB_UPDATES) return;    // the Play build is updated by Google Play
         android.content.SharedPreferences u = getSharedPreferences("update_check", MODE_PRIVATE);
         String name = u.getString("newer_name", "");
         if (!name.isEmpty() && u.getLong("newer_code", 0) > CrashLog.versionCode(this)) {

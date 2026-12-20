@@ -56,6 +56,7 @@ final class ClipboardHistory {
     }
 
     static void add(Context c, String text) {
+        if (!TypingPrivacy.mayLearn()) return;
         if (text == null) return;
         text = text.replace(SEP, " ").replace(FIELD, " ");
         if (text.trim().isEmpty()) return;

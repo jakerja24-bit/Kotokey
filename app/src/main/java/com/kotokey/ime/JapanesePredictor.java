@@ -60,6 +60,7 @@ final class JapanesePredictor {
 
     /** Remember that {@code next} followed {@code prev}. */
     static void learn(Context c, String prev, String next) {
+        if (!TypingPrivacy.mayLearn()) return;
         if (prev == null || next == null || prev.isEmpty() || next.isEmpty() || prev.length() > 24 || next.length() > 24) return;
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Map<String, Integer> counts = parse(p.getString(prev, ""));
@@ -76,6 +77,7 @@ final class JapanesePredictor {
 
     /** Learn the word pairs inside one conversion (私|は|学生|です). */
     static void learnSegments(Context c, List<KanaKanjiConverter.Segment> segments, String before) {
+        if (!TypingPrivacy.mayLearn()) return;
         if (segments == null) return;
         String prev = before;
         for (KanaKanjiConverter.Segment s : segments) {

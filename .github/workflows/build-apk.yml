@@ -32,29 +32,91 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
 
-      - name: Test and build APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      # Every build gets a versionCode above the newest published one, so updates always install
+      # (GitHub and Google Play both refuse an equal or lower number).
+      - name: Choose versionCode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(grep -oP "autoVersionCode\.toString\(\)\.toInteger\(\) : \K[0-9]+" app/build.gradle)
+          last=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("build-")) | ltrimstr("build-") | tonumber] | max // 0' || echo 0)
+          code=$(( base > last ? base : last + 1 ))
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "versionCode $code (in build.gradle: $base, newest release: $last)"
+
+      # Release signing key from GitHub secrets (never stored in the repository). Without the
+      # secrets the release AAB/APK are still built, unsigned, to prove they compile.
+      - name: Restore release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KOTOKEY_RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kotokey-release.jks"
+            echo "KOTOKEY_RELEASE_KEYSTORE=$RUNNER_TEMP/kotokey-release.jks" >> "$GITHUB_ENV"
+            echo "Release key found: the AAB and release APK will be signed."
+          else
+            echo "::warning::No KOTOKEY_RELEASE_KEYSTORE_B64 secret: release AAB/APK are unsigned (not uploadable to Play)."
+          fi
+
+      - name: Test, lint and build
+        env:
+          KOTOKEY_RELEASE_STORE_PASSWORD: ${{ secrets.KOTOKEY_RELEASE_STORE_PASSWORD }}
+          KOTOKEY_RELEASE_KEY_ALIAS: ${{ secrets.KOTOKEY_RELEASE_KEY_ALIAS }}
+          KOTOKEY_RELEASE_KEY_PASSWORD: ${{ secrets.KOTOKEY_RELEASE_KEY_PASSWORD }}
+          KOTOKEY_PLAY_LICENSE_KEY: ${{ secrets.KOTOKEY_PLAY_LICENSE_KEY }}
+        run: |
+          gradle --no-daemon -PversionCode=$VERSION_CODE \
+            :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease \
+            :app:assembleDebug :app:assembleRelease :app:bundleRelease
+
+      - name: Collect outputs
+        if: always()
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/KotoKey.apk 2>/dev/null || true
+          cp app/build/outputs/apk/release/*.apk out/ 2>/dev/null || true
+          cp app/build/outputs/bundle/release/*.aab out/ 2>/dev/null || true
+          cp app/build/reports/lint-results-release.* out/ 2>/dev/null || true
+          m=$(find app/build/intermediates -path '*merged_manifest*release*' -name AndroidManifest.xml | head -1)
+          if [ -n "$m" ]; then
+            cp "$m" out/merged-release-AndroidManifest.xml
+            echo "Permissions in the Play build (including libraries):"
+            grep -o 'uses-permission[^>]*android:name="[^"]*"' "$m" | sed 's/.*name=//' | sort -u
+          fi
+          ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: KotoKey-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: out/KotoKey.apk
           if-no-files-found: error
 
-      - name: Publish to GitHub Releases
+      # The Play build (AAB + release APK) and the lint report: a private workflow artifact only,
+      # never a public release.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KotoKey-Play-release
+          path: |
+            out/*.aab
+            out/app-release*.apk
+            out/lint-results-release.*
+            out/merged-release-AndroidManifest.xml
+          if-no-files-found: warn
+
+      - name: Publish the GitHub build to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          code=$(grep -oP "versionCode \K[0-9]+" app/build.gradle)
+          code=$VERSION_CODE
           name=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           tag="build-$code"
-          cp app/build/outputs/apk/debug/app-debug.apk KotoKey.apk
           notes="docs/release-notes/latest.md"
           [ -f "$notes" ] || { echo "KotoKey $name" > /tmp/notes.md; notes=/tmp/notes.md; }
           if gh release view "$tag" >/dev/null 2>&1; then
             # Same version rebuilt: replace the APK, keep the release.
-            gh release upload "$tag" KotoKey.apk --clobber
+            gh release upload "$tag" out/KotoKey.apk --clobber
           else
-            gh release create "$tag" KotoKey.apk --target "$GITHUB_SHA" \
+            gh release create "$tag" out/KotoKey.apk --target "$GITHUB_SHA" \
               --title "KotoKey $name (build $code)" --notes-file "$notes" --latest
           fi

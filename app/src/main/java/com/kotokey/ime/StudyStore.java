@@ -67,9 +67,12 @@ final class StudyStore {
 
     synchronized boolean has(String kind, String front) { return cards.containsKey(kind + ":" + front); }
 
-    /** Add a card (no-op if you already have it). Returns true if it was new. */
+    /** True when the free plan's card limit is reached (Premium: never). Existing cards always stay. */
+    synchronized boolean full() { return !Premium.mayAddCards(app, cards.size()); }
+
+    /** Add a card (no-op if you already have it, or the free plan is full). Returns true if it was new. */
     synchronized boolean add(Srs.Card c) {
-        if (cards.containsKey(c.key())) return false;
+        if (cards.containsKey(c.key()) || full()) return false;
         cards.put(c.key(), c);
         save();
         return true;
@@ -217,6 +220,7 @@ final class StudyStore {
 
     /** Add up to {@code n} cards from a deck that you don't have yet; returns how many were added. */
     synchronized int introduce(List<Srs.Card> deck, int n) {
+        n = Math.min(n, Premium.cardRoom(app, cards.size()));
         int added = 0;
         for (Srs.Card c : deck) {
             if (added >= n) break;

@@ -63,6 +63,7 @@ public final class BubbleService extends AccessibilityService {
         shortcut.setOnClickListener(v -> translateClipboardOrVisible());
     }
     private void translateClipboardOrVisible() {
+        if(!disclosureAccepted()) return;
         String clip=clipboardText();
         if(!clip.isEmpty()) { showTranslation(clip); return; }
         AccessibilityNodeInfo root=getRootInActiveWindow();
@@ -73,6 +74,12 @@ public final class BubbleService extends AccessibilityService {
         StringBuilder content=new StringBuilder();
         for(String line:text) { if(content.length()+line.length()>2000) break; content.append(line).append('\n'); }
         showTranslation(content.toString());
+    }
+    /** Google Play: nothing on screen or in the clipboard is read until you've accepted the disclosure. */
+    private boolean disclosureAccepted() {
+        if(getSharedPreferences("appearance",MODE_PRIVATE).getBoolean("bubble_disclosure_accepted",false)) return true;
+        showMessage("Open KotoKey first", "Read how the floating translator uses Accessibility in KotoKey → Translation → Floating translation bubble, then tap Agree.");
+        return false;
     }
     private String clipboardText() {
         try {
@@ -100,6 +107,7 @@ public final class BubbleService extends AccessibilityService {
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if(event==null || event.getEventType()!=AccessibilityEvent.TYPE_VIEW_CLICKED) return;
+        if(!getSharedPreferences("appearance",MODE_PRIVATE).getBoolean("bubble_disclosure_accepted",false)) return;
         CharSequence description=event.getContentDescription();
         if(description==null && !event.getText().isEmpty()) description=event.getText().get(0);
         if(description==null) return;
@@ -161,6 +169,11 @@ public final class BubbleService extends AccessibilityService {
     }
     private void showTranslation(String text) {
         if(text.trim().isEmpty()) return;
+        if(!Premium.useBubbleTranslation(this)) {
+            showMessage("Daily limit reached", "The free plan includes " + Premium.FREE_BUBBLE_PER_DAY
+                    + " floating translations a day. KotoKey Premium makes them unlimited (KotoKey → Premium). The keyboard's own translation bar is always free.");
+            return;
+        }
         int request=++generation;
         expanded=false;
         ensureCard();

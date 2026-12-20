@@ -45,6 +45,16 @@ final class OneUi {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(12), 0, dp(12), dp(32));
         scroll.addView(root);
+        // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            scroll.setClipToPadding(false);
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
         activity.getWindow().setStatusBarColor(background);
         activity.getWindow().setNavigationBarColor(background);
         if (!dark) activity.getWindow().getDecorView().setSystemUiVisibility(

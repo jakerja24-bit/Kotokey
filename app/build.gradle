@@ -3,6 +3,14 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// Release signing comes only from the environment (GitHub secrets in CI), never from the repo.
+def releaseKeystore = System.getenv('KOTOKEY_RELEASE_KEYSTORE')
+def hasReleaseKey = releaseKeystore != null && !releaseKeystore.isEmpty() && file(releaseKeystore).exists()
+// CI passes -PversionCode so every build is numbered above the last one published.
+def autoVersionCode = project.findProperty('versionCode')
+// The Play Console licence key (public; used to check purchase signatures). Empty until set.
+def playLicenseKey = (project.findProperty('kotokeyPlayLicenseKey') ?: System.getenv('KOTOKEY_PLAY_LICENSE_KEY') ?: '').toString()
+
 android {
     signingConfigs {
         // Fixed key so every GitHub build can install over the previous one.
@@ -13,6 +21,32 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (hasReleaseKey) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('KOTOKEY_RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('KOTOKEY_RELEASE_KEY_ALIAS') ?: 'kotokey'
+                keyPassword System.getenv('KOTOKEY_RELEASE_KEY_PASSWORD') ?: System.getenv('KOTOKEY_RELEASE_STORE_PASSWORD')
+            }
+        }
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        // The GitHub build: everything unlocked (Google Play billing can't work outside Play),
+        // and it checks GitHub for updates.
+        debug {
+            buildConfigField 'boolean', 'PREMIUM_GATED', 'false'
+            buildConfigField 'boolean', 'GITHUB_UPDATES', 'true'
+            buildConfigField 'String', 'PLAY_LICENSE_KEY', '""'
+        }
+        // The Google Play build: Premium is sold through Play, and Play delivers updates.
+        release {
+            minifyEnabled false
+            if (hasReleaseKey) signingConfig signingConfigs.release
+            buildConfigField 'boolean', 'PREMIUM_GATED', 'true'
+            buildConfigField 'boolean', 'GITHUB_UPDATES', 'false'
+            buildConfigField 'String', 'PLAY_LICENSE_KEY', '"' + playLicenseKey.replaceAll('[^A-Za-z0-9+/=]', '') + '"'
+        }
     }
     namespace 'com.kotokey.ime'
     compileSdk 36
@@ -20,9 +54,9 @@ android {
     defaultConfig {
         applicationId 'com.kotokey.ime'
         minSdk 26
-        targetSdk 35
-        versionCode 29
-        versionName '0.10.6'
+        targetSdk 36
+        versionCode autoVersionCode != null ? autoVersionCode.toString().toInteger() : 30
+        versionName '0.11.0'
     }
     packaging {
         jniLibs {
@@ -32,6 +66,11 @@ android {
             excludes += ['lib/armeabi-v7a/liblitert*', 'lib/x86/liblitert*', 'lib/x86_64/liblitert*',
                          'lib/armeabi-v7a/libLiteRt*', 'lib/x86/libLiteRt*', 'lib/x86_64/libLiteRt*']
         }
+    }
+    lint {
+        // Report problems (CI uploads the report) without blocking the build.
+        abortOnError false
+        checkReleaseBuilds false
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -48,6 +87,9 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     // Optional natural-translation model (downloaded separately), run offline with LiteRT-LM.
     implementation 'com.google.ai.edge.litertlm:litertlm-android:0.11.0'
+    // KotoKey Premium subscriptions (Google Play Billing). Used only by the settings app, never
+    // by the keyboard, so billing never sees anything you type.
+    implementation "com.android.billingclient:billing:$billingVersion"
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for unit tests (android.jar only has stubs).
     testImplementation 'org.json:json:20240303'

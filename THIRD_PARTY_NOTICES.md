@@ -12,6 +12,26 @@ The Japanese dictionary files in app/src/main/assets and packs/ are derived from
 
 Word frequencies from wordfreq by Robyn Speer (CC BY-SA 4.0), filtered with SCOWL (see README).
 
+## English word pairs (autocorrect context)
+
+app/src/main/assets/english_bigrams.tsv is derived from SymSpell's English bigram frequency
+dictionary (SymSpell by Wolf Garbe, MIT licence: https://github.com/wolfgarbe/SymSpell). That
+list is itself built from the Google Books Ngram data (Creative Commons Attribution 3.0).
+
+## Optional natural-translation model (downloaded separately)
+
+TinySwallow-1.5B-Instruct by Sakana AI, Apache License 2.0, built on Qwen2.5 (Alibaba Cloud,
+Apache License 2.0). KotoKey's converted copy (LiteRT-LM format) is published under the same
+licence on the GitHub release "natural-model-tinyswallow-v1".
+
+## Libraries
+
+- LiteRT-LM (Google AI Edge), Apache License 2.0.
+- Kotlin standard library and kotlinx.coroutines (JetBrains), Apache License 2.0.
+- Google ML Kit (on-device translation, GenAI Prompt API) and the Google Play Billing Library:
+  provided by Google under the Android Software Development Kit License Agreement and Google
+  APIs Terms of Service; ML Kit's data handling: https://developers.google.com/ml-kit/android-data-disclosure
+
 ## Mozc dictionary costs and IPAdic
 
 Kana-to-kanji ranking uses word costs from Mozc's open-source dictionary (src/data/dictionary_oss).

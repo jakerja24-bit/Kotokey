@@ -164,6 +164,7 @@ final class WordSuggestions {
     }
 
     static synchronized void learn(Context context, String word) {
+        if (!TypingPrivacy.mayLearn()) return;
         String lower = word.toLowerCase(Locale.ROOT);
         if (lower.length() < 2 || !lower.matches("[a-z']+")) return;
         if (!PERSONAL.add(lower)) return;

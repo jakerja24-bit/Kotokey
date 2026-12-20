@@ -94,6 +94,7 @@ final class JapaneseEngine {
 
     /** Remember a chosen conversion so it comes first next time. */
     static void learnChoice(Context c, String reading, String surface) {
+        if (!TypingPrivacy.mayLearn()) return;
         JapaneseDictionary d = dictionary;
         if (d == null || reading.isEmpty() || surface.isEmpty() || reading.equals(surface)) return;
         d.learn(reading, surface);
@@ -122,6 +123,7 @@ final class JapaneseEngine {
 
     /** Record a Japanese word you typed (only dictionary words, never private fields). */
     static void recordUse(Context c, String surface, String reading, String gloss) {
+        if (!TypingPrivacy.mayLearn()) return;
         if (surface.isEmpty() || reading.isEmpty() || gloss == null || gloss.isEmpty()) return;
         SharedPreferences p = c.getSharedPreferences(SEEN, Context.MODE_PRIVATE);
         String old = p.getString(surface, null);

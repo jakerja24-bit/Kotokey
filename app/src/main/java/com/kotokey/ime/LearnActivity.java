@@ -3,6 +3,7 @@ package com.kotokey.ime;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
+import android.content.Intent;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
@@ -60,6 +61,11 @@ public final class LearnActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Android 13+: system Back goes through this callback (Android 16 no longer calls
+        // onBackPressed for apps that target it). Sub-pages go back to their parent page.
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         CrashLog.install(this);
         ui = new OneUi(this);
         setContentView(ui.scroll);
@@ -88,6 +94,8 @@ public final class LearnActivity extends Activity {
         if (page == null) return;
         intent.removeExtra("page");
         if (page.equals("review") && !store.due().isEmpty()) review();
+        // Free plan: stay on the Learn home page rather than showing the Premium page unasked.
+        else if (!Premium.isPremium(this)) return;
         else if (page.equals("daily") || page.equals("review")) dailyReview();
         else if (page.equals("chat")) chat();
     }
@@ -98,9 +106,11 @@ public final class LearnActivity extends Activity {
         super.onDestroy();
     }
 
-    @Override public void onBackPressed() {
+    @Override public void onBackPressed() { goBack(); }
+
+    private void goBack() {
         if (back != null) { Runnable b = back; back = null; b.run(); }
-        else super.onBackPressed();
+        else finish();
     }
 
     private void speak(String text) {
@@ -130,22 +140,22 @@ public final class LearnActivity extends Activity {
         List<JapaneseEngine.SeenWord> recent = JapaneseEngine.recentWords(this, 7);
         ui.category("Practice");
         ui.card();
-        ui.row("Daily review", recent.isEmpty() ? "Words from your own conversations · type some Japanese first"
-                : recent.size() + " word" + (recent.size() == 1 ? "" : "s") + " you typed this week", this::dailyReview);
-        ui.row("Practice chat ✨", Smart.ready(this) ? "Chat in Japanese with Koto, an on-device AI partner, at your level"
-                : "Needs Smart mode (on-device AI) · " + Smart.describe(Smart.status()), this::chat);
-        ui.row("Quiz", "Multiple choice at your level; it moves you up or down as you improve", this::quiz);
+        ui.row(lock("Daily review"), recent.isEmpty() ? "Words from your own conversations · type some Japanese first"
+                : recent.size() + " word" + (recent.size() == 1 ? "" : "s") + " you typed this week", premium(this::dailyReview));
+        ui.row(lock("Practice chat ✨"), Smart.ready(this) ? "Chat in Japanese with Koto, an on-device AI partner, at your level"
+                : "Needs Smart mode (on-device AI) · " + Smart.describe(Smart.status()), premium(this::chat));
+        ui.row(lock("Quiz"), "Multiple choice at your level; it moves you up or down as you improve", premium(this::quiz));
         ui.row("Hiragana", "Read the basic and voiced kana", () -> kanaQuiz(false));
         ui.row("Katakana", "Loanwords and names use these", () -> kanaQuiz(true));
-        ui.row("Sentence builder", "Put the words in the right order", () -> sentence(random.nextInt(SENTENCES.length)));
+        ui.row(lock("Sentence builder"), "Put the words in the right order", premium(() -> sentence(random.nextInt(SENTENCES.length))));
         ui.row("Everyday phrases", "Short phrases with notes, to listen to and save", this::phrases);
-        ui.row("Kanji by level", "Readings, meanings and stroke counts", () -> kanjiLevels());
+        ui.row(lock("Kanji by level"), "Readings, meanings and stroke counts", premium(() -> kanjiLevels()));
 
         ui.category("Your words");
         ui.card();
         ui.valueRow("Flashcards", "Everything you're studying", String.valueOf(store.all().size()), this::cardList);
-        ui.valueRow("Words from your typing", "Japanese you've typed with KotoKey, to turn into flashcards",
-                String.valueOf(JapaneseEngine.seenWords(this).size()), this::typedWords);
+        ui.valueRow(lock("Words from your typing"), "Japanese you've typed with KotoKey, to turn into flashcards",
+                String.valueOf(JapaneseEngine.seenWords(this).size()), premium(this::typedWords));
 
         ui.category("Progress");
         ui.card();
@@ -177,9 +187,26 @@ public final class LearnActivity extends Activity {
         });
         ui.row("Add a kanji level to flashcards", "Adds the next 10 kanji from your level", () -> {
             int n = store.introduce(StudyStore.kanjiDeck(this, level), 10);
-            Toast.makeText(this, n == 0 ? "You already have every " + levelName(level) + " kanji" : "Added " + n + " kanji", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, n == 0 ? notAdded("You already have every " + levelName(level) + " kanji") : "Added " + n + " kanji", Toast.LENGTH_SHORT).show();
             home();
         });
+    }
+
+    /** "Quiz 🔒" when the section needs Premium you don't have. */
+    private String lock(String title) { return Premium.isPremium(this) ? title : title + "  🔒"; }
+
+    /** Runs {@code open} with Premium; otherwise opens the Premium page in settings. */
+    private Runnable premium(Runnable open) {
+        return () -> {
+            if (Premium.isPremium(this)) open.run();
+            else startActivity(new Intent(this, MainActivity.class).putExtra("open_premium", true));
+        };
+    }
+
+    /** Why nothing was added: the free plan's limit, or {@code otherwise}. */
+    private String notAdded(String otherwise) {
+        return store.full() ? "The free plan holds " + Premium.FREE_CARD_LIMIT
+                + " flashcards (yours all stay). KotoKey Premium makes it unlimited." : otherwise;
     }
 
     private void progress(String title, int learned, int studying, int total, String extra) {
@@ -207,7 +234,7 @@ public final class LearnActivity extends Activity {
     private void learnNew(int level) {
         List<Srs.Card> deck = StudyStore.vocabularyDeck(this, level);
         int n = store.introduce(deck, store.newPerDay());
-        if (n == 0) Toast.makeText(this, "You've added every " + levelName(level) + " word in the core dictionary. Try the next level.", Toast.LENGTH_LONG).show();
+        if (n == 0) Toast.makeText(this, notAdded("You've added every " + levelName(level) + " word in the core dictionary. Try the next level."), Toast.LENGTH_LONG).show();
         review();
     }
 
@@ -348,7 +375,7 @@ public final class LearnActivity extends Activity {
             ui.button("Again", () -> kanaQuiz(katakana));
             ui.button("Add all " + (katakana ? "katakana" : "hiragana") + " to flashcards", () -> {
                 int n = store.introduce(deck, deck.size());
-                Toast.makeText(this, n == 0 ? "Already in your flashcards" : "Added " + n + " cards", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, n == 0 ? notAdded("Already in your flashcards") : "Added " + n + " cards", Toast.LENGTH_SHORT).show();
             });
             ui.button("Done", this::home);
             return;
@@ -455,7 +482,7 @@ public final class LearnActivity extends Activity {
             ui.valueRow(l[1] + "   " + l[0], l[2] + " — " + l[3], "☆", () -> {
                 boolean added = store.add(new Srs.Card("word", l[1], l[2], l[0], 5, "saved", StudyStore.today()));
                 speak(l[1]);
-                Toast.makeText(this, added ? "Saved " + l[1] : "Already saved", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, added ? "Saved " + l[1] : notAdded("Already saved"), Toast.LENGTH_SHORT).show();
             });
         }
     }
@@ -717,7 +744,7 @@ public final class LearnActivity extends Activity {
                 .setPositiveButton("Add to flashcards", (d, w) -> {
                     String reading = kj.on + (kj.on.isEmpty() || kj.kun.isEmpty() ? "" : " · ") + kj.kun;
                     boolean added = store.add(new Srs.Card("kanji", String.valueOf(kj.literal), reading, kj.meanings, level, "saved", StudyStore.today()));
-                    Toast.makeText(this, added ? "Added" : "Already in your flashcards", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, added ? "Added" : notAdded("Already in your flashcards"), Toast.LENGTH_SHORT).show();
                     kanjiGrid(level);
                 })
                 .setNeutralButton("🔊", (d, w) -> speak(String.valueOf(kj.literal)))

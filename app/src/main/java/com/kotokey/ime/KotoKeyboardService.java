@@ -247,6 +247,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         // Android hides the keyboard when that happens; bring it back once the screen closes.
         SmartActivity.closedListener = this::bringKeyboardBack;
         CrashLog.install(this);
+        // Re-check Premium with Google Play twice a day at most. Only the product type is sent.
+        PlayBilling.refreshIfStale(this);
         appearance = getSharedPreferences(APPEARANCE, MODE_PRIVATE);
         loadAppearance();
         WordSuggestions.initialize(this);
@@ -284,7 +286,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         clipboardHistory = appearance.getBoolean("clipboard", true);
         flickLayout = "flick".equals(appearance.getString("ja_layout", "qwerty"));
         jaPredict = appearance.getBoolean("ja_predict", true);
-        applyTheme(KeyboardTheme.resolve(appearance));
+        applyTheme(KeyboardTheme.resolve(appearance, Premium.themeAllowed(this, KeyboardTheme.selected(appearance))));
     }
 
     private void applyTheme(KeyboardTheme t) {
@@ -354,6 +356,9 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
                 || (clazz == InputType.TYPE_CLASS_NUMBER
                 && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        // Incognito tabs and other fields that ask keyboards not to learn: nothing is saved.
+        boolean noLearning = info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        TypingPrivacy.setPaused(privateField || noLearning);
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
@@ -2550,7 +2555,18 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     }
 
     /** Smart mode's teacher-style explanation in the learning panel. */
+    private static final String FREE_CARDS_FULL = "Free plan: " + Premium.FREE_CARD_LIMIT
+            + " flashcards (yours all stay). KotoKey Premium makes it unlimited.";
+
+    /** Shown in the learning panel, only when a Premium feature is tapped. Never a popup. */
+    private void premiumNote(String what) {
+        if (explanationView == null) return;
+        explanationView.setText("✨ " + what + " is part of KotoKey Premium. Open the KotoKey app → Premium to see what's included. Typing and the translation bar stay free.");
+        explanationView.scrollTo(0, 0);
+    }
+
     private void smartExplain(String japanese, String english) {
+        if (!Premium.grammarAllowed(this)) { premiumNote("Grammar explanation"); return; }
         if (explanationView == null) return;
         explanationView.setText("✨ Thinking…");
         SmartActivity.start(this, done -> Smart.explain(japanese, english, new SmartCallback() {
@@ -2570,6 +2586,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
 
     /** Smart mode: check the Japanese just typed and offer the corrected version. */
     private void smartCheck(String japanese) {
+        if (!Premium.grammarAllowed(this)) { premiumNote("Sentence checking"); return; }
         if (explanationView == null) return;
         explanationView.setText("✨ Checking " + japanese + "…");
         SmartActivity.start(this, done -> Smart.correct(japanese, new SmartCallback() {
@@ -2630,7 +2647,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             if (StudyStore.get(this).add(new Srs.Card("word", e.surface, e.reading, gloss,
                     k == null ? 0 : k.wordLevel(e.surface), "message", StudyStore.today()))) added++;
         }
-        Toast.makeText(this, found == 0 ? "No dictionary words found" : added == 0 ? "Already in your flashcards"
+        Toast.makeText(this, found == 0 ? "No dictionary words found" : added == 0 ? (StudyStore.get(this).full() ? FREE_CARDS_FULL : "Already in your flashcards")
                 : "Saved " + added + " word" + (added == 1 ? "" : "s") + " to your flashcards", Toast.LENGTH_SHORT).show();
     }
 
@@ -2775,7 +2792,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
             int level = k == null ? 0 : k.wordLevel(word.surface);
             boolean added = StudyStore.get(this).add(new Srs.Card("word", word.surface, word.reading,
                     JapaneseExplainer.shortGloss(word.gloss), level, "saved", StudyStore.today()));
-            Toast.makeText(this, added ? "Saved " + word.surface + " to your flashcards" : "Already in your flashcards",
+            Toast.makeText(this, added ? "Saved " + word.surface + " to your flashcards"
+                            : StudyStore.get(this).full() ? FREE_CARDS_FULL : "Already in your flashcards",
                     Toast.LENGTH_SHORT).show();
         });
     }

@@ -50,7 +50,11 @@ public final class JapaneseStyle {
 
     private static void phrase(String polite, String... byStyle) { PHRASES.put(polite, byStyle); }
 
-    public static String current(Context context) {
+    /** The style to translate in: your choice, or Neutral while it needs Premium you don't have. */
+    public static String current(Context context) { return Premium.effectiveStyle(context, chosen(context)); }
+
+    /** The style picked in settings (kept even while Premium is off). */
+    public static String chosen(Context context) {
         String s = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
                 .getString("translation_style", "masculine");
         for (String k : KEYS) if (k.equals(s)) return s;

@@ -35,6 +35,7 @@ final class AdaptiveLearning {
     }
 
     static synchronized void observe(Context c, String previous, String word) {
+        if (!TypingPrivacy.mayLearn()) return;
         load(c);
         String w = norm(word), p = norm(previous);
         if (w.length() < 1 || w.length() > 32) return;
