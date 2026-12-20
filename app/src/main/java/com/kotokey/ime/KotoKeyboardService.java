@@ -211,6 +211,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + .5f); }
 
     /** A key that can also draw its long-press hint (digit or symbol) in the corner. */
+    @android.annotation.SuppressLint("AppCompatCustomView")   // the keyboard doesn't use AppCompat
     static final class KeyView extends TextView {
         String id = "";
         String hint;

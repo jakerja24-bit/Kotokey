@@ -47,6 +47,7 @@ final class PlayBilling {
     interface PlansListener { void onPlans(List<Plan> plans, String error); }
     interface StateListener { void onState(Entitlement entitlement, String error); }
 
+    @android.annotation.SuppressLint("StaticFieldLeak")   // holds only the application context
     private static PlayBilling instance;
 
     private final Context app;

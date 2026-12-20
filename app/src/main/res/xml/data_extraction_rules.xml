@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: nothing goes to cloud backup (typing history stays on the phone). Moving to a
+     new phone with a cable or Wi-Fi transfer still brings settings, learned words and flashcards. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="premium_entitlement.xml" />
+    </device-transfer>
+</data-extraction-rules>

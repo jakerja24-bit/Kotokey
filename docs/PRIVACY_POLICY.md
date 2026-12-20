@@ -33,7 +33,7 @@ clipboard history are off in password fields.
 
 You can delete learned words in Settings → About → Forget my typing history, clear the
 clipboard history in Settings → Clipboard & voice, and remove everything by uninstalling.
-Android's backup is turned off for KotoKey, so this data is not copied to the cloud.
+Cloud backup is turned off for KotoKey, so this data is not copied to the cloud. A direct phone-to-phone transfer that you start can move it to your new phone.
 
 ## Features that use the internet
 
