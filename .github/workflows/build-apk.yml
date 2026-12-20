@@ -83,6 +83,20 @@ jobs:
             echo "Permissions in the Play build (including libraries):"
             grep -o 'uses-permission[^>]*android:name="[^"]*"' "$m" | sed 's/.*name=//' | sort -u
           fi
+          if [ -f out/lint-results-release.xml ]; then
+            echo "Lint summary (release):"
+            python3 - out/lint-results-release.xml <<'PY'
+          import sys, collections, xml.etree.ElementTree as ET
+          issues = ET.parse(sys.argv[1]).getroot().findall("issue")
+          count = collections.Counter((i.get("severity"), i.get("id")) for i in issues)
+          for (sev, iid), n in sorted(count.items(), key=lambda x: (x[0][0] != "Fatal", x[0][0] != "Error", -x[1])):
+              print(f"{sev:8} {n:4}  {iid}")
+          for i in issues:
+              if i.get("severity") in ("Fatal", "Error"):
+                  loc = i.find("location")
+                  print("  ERROR", i.get("id"), loc.get("file", "").split("/app/")[-1] if loc is not None else "", loc.get("line", "") if loc is not None else "", "-", i.get("message")[:160])
+          PY
+          fi
           ls -l out
 
       - uses: actions/upload-artifact@v4
