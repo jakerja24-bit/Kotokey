@@ -408,6 +408,17 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(3), dp(3), dp(3), dp(6));
+        // Android 15+ draws the keyboard window behind the navigation bar (edge-to-edge): keep the
+        // keys above it, and the keyboard's own colour underneath it.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.navigationBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(dp(3) + bars.left, dp(3), dp(3) + bars.right, dp(6) + bars.bottom);
+                return insets;
+            });
+            root.requestApplyInsets();
+        }
         applyAppearance();
 
         // One compact strip: translation preview OR word suggestions, never stacked.

@@ -56,7 +56,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode autoVersionCode != null ? autoVersionCode.toString().toInteger() : 30
-        versionName '0.11.1'
+        versionName '0.11.2'
     }
     packaging {
         jniLibs {

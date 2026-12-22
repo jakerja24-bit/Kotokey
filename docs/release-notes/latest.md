@@ -1,3 +1,10 @@
+# KotoKey v0.11.2 (beta): keyboard above the navigation bar
+
+- Fixed: on Android 15 and newer, the bottom row (?123, space, enter) sat behind the navigation
+  bar. The keys now stay above it, with the keyboard colour underneath.
+
+---
+
 # KotoKey v0.11.1 (beta): space-bar misses and backspace
 
 Installs over v0.11.0 and earlier GitHub versions. Everything you had stays.
