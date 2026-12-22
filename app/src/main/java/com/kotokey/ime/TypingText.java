@@ -31,4 +31,18 @@ final class TypingText {
         if (dp < 40 + 24) return 0;
         return 1 + (int) ((dp - 40 - 24) / 24);
     }
+
+    /** Backspace held this long (ms) starts repeating. A slow tap must stay one letter. */
+    static final int BACKSPACE_HOLD_MS = 450;
+
+    /**
+     * Delay before the next repeat of a held backspace: slow for the first letters so a short hold
+     * removes two or three letters, not half a word, then 60 ms, then 150 ms per whole word.
+     */
+    static int backspaceRepeatDelay(int repeats, int wordsAfter) {
+        if (repeats > wordsAfter) return 150;
+        if (repeats < 3) return 160;
+        if (repeats < 6) return 110;
+        return 60;
+    }
 }

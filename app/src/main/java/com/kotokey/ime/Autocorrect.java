@@ -122,6 +122,10 @@ final class Autocorrect {
      * @param previous previous word, for context (may be empty)
      */
     Result decode(String typed, List<float[]> taps, String previous, History history) {
+        return decode(typed, taps, previous, history, true);
+    }
+
+    private Result decode(String typed, List<float[]> taps, String previous, History history, boolean allowSplit) {
         Result result = new Result();
         String key = Lexicon.keyOf(typed);
         if (key.isEmpty() || key.length() > 24) return result;
@@ -245,7 +249,7 @@ final class Autocorrect {
         }
         result.candidates.addAll(best.values());
         result.candidates.sort((a, b) -> Double.compare(a.score, b.score));
-        result.correction = chooseCorrection(typed, key, result, taps);
+        result.correction = chooseCorrection(typed, key, result, taps, allowSplit);
         return result;
     }
 
@@ -281,7 +285,7 @@ final class Autocorrect {
         if (old == null || score < old.score) best.put(word, new Candidate(word, cost, score, complete, freq));
     }
 
-    private Candidate chooseCorrection(String typed, String key, Result result, List<float[]> taps) {
+    private Candidate chooseCorrection(String typed, String key, Result result, List<float[]> taps, boolean allowSplit) {
         String lower = typed.toLowerCase(Locale.ROOT);
         Candidate typedCandidate = null, bestOther = null;
         // A missed last letter ("th" → "the") shows up as a one-letter completion; price it as an
@@ -318,21 +322,156 @@ final class Autocorrect {
                 || !bestOther.word.startsWith(base.substring(0, base.length() - 1)));
         // Two words written together stay, unless one cheap edit makes a single word ("everthing").
         boolean blockedByCompound = compound && bestOther != null && bestOther.cost > INSERT;
-        if (bestOther != null && bestOther.cost <= limit && !blockedByCompound && !form && beatsTypedAsIs(bestOther)) return bestOther;
-        if (form) return null;
-        // A missed space bar: "helloworld" -> "hello world".
-        if (n >= 5 && key.equals(lower)) {
-            String split = null; int splitFreq = 0;
-            for (int k = 1; k < n - 1; k++) {
-                String a = lower.substring(0, k), b = lower.substring(k);
-                if (a.length() == 1 && !a.equals("a") && !a.equals("i")) continue;
-                int fa = lexicon.frequencyOf(a), fb = lexicon.frequencyOf(b);
-                int f = Math.min(fa, fb);
-                if (fa > 0 && fb > 0 && f >= 50 && f > splitFreq) { splitFreq = f; split = a + " " + b; }
-            }
-            if (split != null) return new Candidate(split, 3.0, 3.0, true, splitFreq);
+        if (bestOther != null && bestOther.cost <= limit && !blockedByCompound && !form && beatsTypedAsIs(bestOther)) {
+            Candidate split = allowSplit && key.equals(lower) ? splitWords(lower, taps, bestOther) : null;
+            return split != null ? split : bestOther;
         }
+        if (form) return null;
+        // A missed space bar ("helloworld"), or a space tap that landed on the letter above it
+        // ("butnwouldnt", "putnit"): split into words.
+        if (allowSplit && key.equals(lower)) return splitWords(lower, taps, null);
         return null;
+    }
+
+    /** Letters right above the space bar: a thumb aiming for space often lands on one of them. */
+    private static final String ABOVE_SPACE = "xcvbnm";
+    private static final double MISSED_SPACE = 1.8, SPACE_HIT = 2.0, PER_WORD = 0.4, LOW_TAP = 1.5, SPLIT_BASE = 2.5, SPLIT_PER = 0.45;
+
+    /**
+     * The words a run-together typo stands for, or null. A space can be missing ("helloworld") or
+     * typed as one of the letters above the space bar ("butnwouldnt" → "but wouldn't",
+     * "gotnitn" → "got it"). Each word must be a common word or a cheap fix of one, so names
+     * and slang stay as typed. With {@code rival}, the split must be clearly cheaper than that
+     * single-word fix.
+     */
+    private Candidate splitWords(String s, List<float[]> taps, Candidate rival) {
+        int n = s.length();
+        if (n < 4) return null;
+        double[] best = new double[n + 1];
+        int[] from = new int[n + 1];
+        String[] word = new String[n + 1];
+        boolean[] fixedAt = new boolean[n + 1];
+        boolean finalFixed = false;
+        boolean[] viaSep = new boolean[n + 1];
+        double[] sepCost = new double[n + 1];
+        java.util.Arrays.fill(best, Double.MAX_VALUE);
+        best[0] = 0;
+        Map<Long, Object[]> pieces = new HashMap<>();
+        double finalCost = Double.MAX_VALUE; int finalFrom = -1, finalEnd = -1; String finalWord = null;
+        for (int i = 0; i < n; i++) {
+            if (best[i] == Double.MAX_VALUE) continue;
+            for (int j = i + 1; j <= n; j++) {
+                // A word may only end at the end, before a letter above the space bar, or anywhere
+                // if it is typed exactly right (a missed space).
+                boolean atEnd = j == n, beforeSep = j < n && ABOVE_SPACE.indexOf(s.charAt(j)) >= 0;
+                Object[] piece = pieces.get(((long) i << 32) | j);
+                if (piece == null) {
+                    // Misspelt words only between space taps, never right after a missed space.
+                    boolean mayFix = (i == 0 || viaSep[i]) && (atEnd || beforeSep);
+                    piece = piece(s.substring(i, j), taps.subList(i, j), mayFix);
+                    pieces.put(((long) i << 32) | j, piece);
+                }
+                if (piece[0] == null) continue;
+                double c = best[i] + (Double) piece[1] + PER_WORD;
+                if (atEnd) {
+                    if (i > 0 && c < finalCost) { finalCost = c; finalFrom = i; finalEnd = j; finalWord = (String) piece[0]; finalFixed = (Boolean) piece[2]; }
+                    continue;
+                }
+                if (beforeSep) {
+                    double sep = spaceHit(s.charAt(j), taps.get(j));
+                    if (j == n - 1) {   // "gotnitn": the space was the last tap
+                        double t = c + sep + 0.6;
+                        if (i > 0 && t < finalCost) { finalCost = t; finalFrom = i; finalEnd = j; finalWord = (String) piece[0]; finalFixed = (Boolean) piece[2]; }
+                    } else if (c + sep < best[j + 1]) {
+                        best[j + 1] = c + sep; from[j + 1] = i; word[j + 1] = (String) piece[0]; viaSep[j + 1] = true; fixedAt[j + 1] = (Boolean) piece[2]; sepCost[j + 1] = sep;
+                    }
+                }
+                if ((Double) piece[1] == 0 && c + MISSED_SPACE < best[j]) {
+                    best[j] = c + MISSED_SPACE; from[j] = i; word[j] = (String) piece[0]; viaSep[j] = false; fixedAt[j] = (Boolean) piece[2];
+                }
+            }
+        }
+        if (finalWord == null) return null;
+        List<String> words = new ArrayList<>();
+        words.add(finalWord);
+        boolean usedSep = finalEnd < n;
+        int fixes = finalFixed ? 1 : 0;
+        // Every letter read as a space landed low on its key, near the space bar.
+        boolean lowTaps = finalEnd == n || spaceHit(s.charAt(finalEnd), taps.get(finalEnd)) <= LOW_TAP;
+        for (int at = finalFrom; at > 0; at = from[at]) {
+            words.add(0, word[at]); usedSep |= viaSep[at]; if (fixedAt[at]) fixes++;
+            if (viaSep[at] && sepCost[at] > LOW_TAP) lowTaps = false;
+        }
+        // At most one misspelt word, and only two words when no letter became a space.
+        if (fixes > 1 || (!usedSep && fixes == 0 && words.size() > 2)) return null;
+        boolean strict = usedSep || fixes > 0;
+        // Words that often go together ("put it", "got it") make the split likelier; a pair never
+        // seen together ("to cat" for "tomcat") makes it less likely.
+        Bigrams b = bigrams != null ? bigrams : Bigrams.current();
+        if (b != null)
+            for (int k = 1; k < words.size(); k++) {
+                String w1 = words.get(k - 1), w2 = words.get(k);
+                if (strict && fixes > 0 && (w1.length() == 1 || w2.length() == 1)) return null;  // "sienna" ≠ "seen a"
+                if (b.count(w1, w2) > 0) {
+                    // ...and words that really follow each other, not just both common ("ring to is").
+                    double ratio = b.count(w1, w2) / (double) Math.max(1, b.total(w1))
+                            / (Math.max(1, lexicon.frequencyOf(w2)) / (double) lexicon.totalFreq());
+                    if (strict && ratio < 0.1) return null;
+                    finalCost -= 0.6;
+                }
+                else if (w1.indexOf('\'') < 0 && w2.indexOf('\'') < 0) {
+                    // A letter read as a space must join words people really write together,
+                    // unless the touch itself says space ("not power").
+                    if (strict && !(usedSep && lowTaps)) return null;
+                    finalCost += 0.6;
+                }
+            }
+        if (finalCost > SPLIT_BASE + SPLIT_PER * n) return null;
+        // Against a single-word fix, only a split that turns a letter into the space bar, and only
+        // when clearly cheaper ("everthing" stays one word, "cancled" doesn't become "can led").
+        if (rival != null && (!usedSep || finalCost + 1.0 > rival.cost + PER_WORD)) return null;
+        StringBuilder out = new StringBuilder();
+        int minFreq = Integer.MAX_VALUE;
+        for (String w : words) {
+            if (out.length() > 0) out.append(' ');
+            out.append(display(w));
+            minFreq = Math.min(minFreq, lexicon.frequencyOf(w));
+        }
+        return new Candidate(out.toString(), finalCost, finalCost, true, minFreq);
+    }
+
+    /** {word, cost} for one piece of a split, or {null}. */
+    private Object[] piece(String p, List<float[]> taps, boolean mayFix) {
+        int len = p.length();
+        if (len == 1) return p.equals("a") || p.equals("i") ? new Object[] {p, 0.0, false} : new Object[] {null};
+        // Typed exactly, or only missing an apostrophe ("wouldnt" → "wouldn't").
+        int top = -1;
+        for (int i = lexicon.lowerBound(p); i < lexicon.size() && lexicon.key(i).equals(p); i++)
+            if (lexicon.suggestable(i) && (top < 0 || lexicon.freq(i) > lexicon.freq(top))) top = i;
+        if (top >= 0 && lexicon.freq(top) >= (len == 2 ? 300 : 50)) {
+            boolean exact = lexicon.word(top).equals(p);
+            int typedFreq = lexicon.frequencyOf(p);
+            if (exact || (typedFreq < 50 && len > 2)) return new Object[] {lexicon.word(top), exact ? 0.0 : 0.3, false};
+        }
+        if (!mayFix || len > 14) return new Object[] {null};
+        Result r = decode(p, new ArrayList<>(taps), "", null, false);
+        Candidate fix = r.correction;
+        if (fix == null)    // "ut" is a rare word, but in "butnutbworked" it is "it"
+            for (Candidate c : r.candidates)
+                if (c.complete && !c.word.equals(p)) { fix = c; break; }
+        if (fix == null || fix.word.indexOf(' ') >= 0) return new Object[] {null};
+        double cap = len == 2 ? 2.2 : len <= 4 ? 2.6 : 3.6;
+        int need = len == 2 ? 1000 : 50;
+        if (fix.cost > cap || fix.freq < need) return new Object[] {null};
+        return new Object[] {fix.word, fix.cost, true};
+    }
+
+    /** Cost of reading this tap as the space bar: cheaper the lower it landed on the key. */
+    private double spaceHit(char c, float[] tap) {
+        float[] center = centers.get(c);
+        if (center == null) return SPACE_HIT;
+        double dy = (tap[1] - center[1]) / keyHeight;
+        return SPACE_HIT - 1.6 * Math.max(0, Math.min(0.5, dy));
     }
 
     /** A correction is only worth it if it is clearly likelier than the word being exactly as typed. */

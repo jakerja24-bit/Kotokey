@@ -31,6 +31,36 @@ public class AutocorrectQualityTest {
         assertTrue(sentences.toString(), sentences.fixRate() >= 84);
     }
 
+    /** Space-bar taps that landed on the letter above it, from real texts typed on this keyboard. */
+    @Test public void spaceTapOnLetterAboveSpaceSplitsWords() {
+        assertEquals("but wouldn't", fix("butnwouldnt"));
+        assertEquals("been like", fix("beenclike"));
+        assertEquals("this for", fix("tjisnfor"));      // and fixes the misspelt word
+        assertEquals("got it", fix("gotnitn"));          // the space was the last tap
+        assertEquals("mean the", fix("meancrhe"));
+        assertEquals("but it worked", fix("butnutbworked"));
+        assertEquals("but I", fix("butbi"));
+        assertEquals("put it", fix("putnit"));
+        assertEquals("it was fine", fix("itnwasnfine"));
+        assertEquals("hello world", fix("helloworld"));  // a missed space, as before
+        // Real words and slang stay as typed or get their usual one-word fix.
+        assertEquals("canceled", fix("cancled"));
+        assertEquals("everything", fix("everthing"));
+        for (String w : new String[] {"motherboards", "ringtones", "selectable", "sienna", "plasmid",
+                "clearinghouse", "candida", "ambrose", "imma", "tryna", "brandon", "scavenger"})
+            assertEquals(w, w, fix(w));
+    }
+
+    /** A tap low on the key, toward the space bar, makes reading it as a space cheaper. */
+    @Test public void lowTapCountsTowardSpace() {
+        java.util.Map<Character, float[]> c = Autocorrect.defaultLayout();
+        String typed = "notnpqoer";
+        java.util.List<float[]> taps = new ArrayList<>();
+        for (char ch : typed.toCharArray()) taps.add(c.get(ch).clone());
+        taps.get(3)[1] += 0.6f;     // the "n" landed at the bottom edge of its key
+        assertEquals("not power", AutocorrectBenchmark.finalWord(typed, taps, ""));
+    }
+
     @Test public void formsOfDictionaryWordsAreWords() {
         assertEquals("routers", fix("routers"));        // was "reuters"
         assertEquals("organised", fix("organised"));    // British spelling

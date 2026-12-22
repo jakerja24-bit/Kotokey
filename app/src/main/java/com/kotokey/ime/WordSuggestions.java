@@ -4,6 +4,7 @@ import android.content.Context;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -48,6 +49,13 @@ final class WordSuggestions {
             "weather sunny cloudy rainy raining cold warm hot freezing " +
             "start started starting finish finished finishing " +
             "right wrong correct correction spelling keyboard autocorrect").split("\\s+");
+    /** Texting words that are not in the dictionary but are meant as typed. */
+    private static final Set<String> SLANG = new HashSet<>(Arrays.asList(
+            "imma", "tryna", "finna", "ngl", "bruh", "istg", "ikr", "hmu", "wyd", "wbu"));
+
+    /** True for slang like "imma" or "tryna" that autocorrect should leave alone. */
+    static boolean slang(String typed) { return typed != null && SLANG.contains(typed.toLowerCase(Locale.ROOT)); }
+
     private static final Map<String,String> TYPOS = new HashMap<>();
     static {
         TYPOS.put("thr", "the"); TYPOS.put("tje", "the"); TYPOS.put("yhr", "the");
@@ -134,6 +142,7 @@ final class WordSuggestions {
                                 String previous, Autocorrect.History history) {
         if (typed.isEmpty()) return null;
         if (typed.equals("i")) return "I";
+        if (slang(typed)) return null;
         String fix = Contractions.alone(previous, typed);
         if (fix != null && fix.equals(typed)) return null;
         if (fix == null) fix = knownTypo(typed);

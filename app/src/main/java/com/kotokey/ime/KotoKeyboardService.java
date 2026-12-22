@@ -160,7 +160,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     /** The translation bar shows Smart mode's (on-device AI) version. */
     private boolean smartTranslation;
     private AudioManager audio;
-    /** Backspace held: this many single-letter repeats (60 ms each, after 380 ms) before whole words. */
+    /** Backspace held: this many single-letter repeats (see TypingText.backspaceRepeatDelay) before whole words. */
     static final int WORD_REPEAT_AFTER = 45;
     /** Backspace slide-to-select starts after this many dp. */
     static final int SWIPE_START_DP = 40;
@@ -931,9 +931,11 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                     if (!repeating) return;
                     repeats++;
                     // Letters for about 3 seconds, then whole words (it used to switch after 1.6 s).
+                    if (repeats == WORD_REPEAT_AFTER + 1)
+                        CrashLog.event(KotoKeyboardService.this, "backspace", "held 3 s: now deleting whole words");
                     if (repeats > WORD_REPEAT_AFTER) deleteWordBefore(); else backspace();
                     renderSuggestions(); queueTranslation();
-                    repeatHandler.postDelayed(this, repeats > WORD_REPEAT_AFTER ? 150 : 60);
+                    repeatHandler.postDelayed(this, TypingText.backspaceRepeatDelay(repeats, WORD_REPEAT_AFTER));
                 }
             };
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -943,7 +945,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                         repeating = true; swiping = false; selectionShown = false;
                         repeats = 0; deleteLength = 0; downX = e.getRawX();
                         feedback();
-                        repeatHandler.postDelayed(repeat, 380);
+                        repeatHandler.postDelayed(repeat, TypingText.BACKSPACE_HOLD_MS);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float pulled = downX - e.getRawX();
@@ -981,7 +983,10 @@ public final class KotoKeyboardService extends InputMethodService implements Key
                             if (ic != null) {
                                 ic.beginBatchEdit();
                                 if (selectionShown) ic.setSelection(origin, origin);
-                                if (deleteLength > 0) ic.deleteSurroundingText(deleteLength, 0);
+                                if (deleteLength > 0) {
+                                    ic.deleteSurroundingText(deleteLength, 0);
+                                    CrashLog.event(KotoKeyboardService.this, "backspace", "slide deleted " + deleteLength + " characters");
+                                }
                                 clearTaps();
                                 ic.endBatchEdit();
                             }
@@ -1872,6 +1877,8 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (romaji.isEmpty()) {
             CharSequence selected = ic.getSelectedText(0);
             if (selected != null && selected.length() > 0) {
+                if (selected.length() > 1)
+                    CrashLog.event(this, "backspace", "deleted selected text (" + selected.length() + " characters)");
                 ic.commitText("", 1);
                 clearGlide();
                 lastAutoOriginal = "";
@@ -1882,6 +1889,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
         if (!lastAutoCorrected.isEmpty() && romaji.isEmpty()) {
             CharSequence before = ic.getTextBeforeCursor(lastAutoCorrected.length() + 1, 0);
             if (before != null && before.toString().equals(lastAutoCorrected + " ")) {
+                CrashLog.event(this, "backspace", "undid an autocorrection");
                 ic.beginBatchEdit();
                 ic.deleteSurroundingText(lastAutoCorrected.length() + 1, 0);
                 ic.commitText(lastAutoOriginal, 1);
@@ -1947,7 +1955,7 @@ public final class KotoKeyboardService extends InputMethodService implements Key
     private String pendingCorrection(String typed, Autocorrect.Result ready, boolean mayDecode) {
         if (!autoCorrect || privateField || japaneseInput || symbols || typed.isEmpty() || !correctableField()) return null;
         if (!typed.equals("i") && afterHandleOrNumber(typed)) return null;
-        if (Contractions.keepsTyped(previousCompletedWord, typed)) return null;
+        if (Contractions.keepsTyped(previousCompletedWord, typed) || WordSuggestions.slang(typed)) return null;
         String fix = typed.equals("i") ? "I" : Contractions.alone(previousCompletedWord, typed);
         if (fix == null) fix = WordSuggestions.knownTypo(typed);
         if (fix == null) {

@@ -83,13 +83,26 @@ What this means:
 - `contraction_sentences.tsv` checks the rules on 43 sentences, half of them correct text that
   must not change. All 43 pass, but they were written together with the rules.
 
+## Missed and mis-hit space bar (0.11.1)
+An unknown word can be split into words when the space was missed ("helloworld") or a space tap
+landed on a letter just above the space bar: x c v b n m ("putnit" → "put it"). A shortest-path
+search over the word tries each such letter as a space; each piece must be a common word,
+the same word missing its apostrophe, or (between space taps only) a cheap fix of one. The cost
+of reading a letter as a space falls the lower the tap landed on its key. A split is refused when
+it needs more than one fix, joins a pair of words the bigram table never or rarely pairs (unless
+every space tap was low), uses a one-letter word next to a fix, or, against a good one-word fix,
+is not clearly cheaper. Results: unchanged benchmark numbers; the real-text cases are in
+`AutocorrectQualityTest.spaceTapOnLetterAboveSpaceSplitsWords`.
+
 ## Known limitations
+- **Space splits** need the pieces to be common words; "notnpqoer" only becomes "not power" when
+  the "n" tap was low on its key, since "not power" is not in the pair table.
 - **Apostrophe words by context** are hand-written rules that see one word on each side.
   They miss cases outside their word lists ("its huge" stays) and can't tell "your fine print"
   from "you're fine". "its" and "your" before a describing word only change in clear cases.
 - **Typos that are real dictionary entries** ("se", "mich", "ther"→"the") aren't fixed, or are
   fixed to the wrong word.
 - **Informal spellings** ("tonite", "probly") aren't known.
-- **Slang and names** missing from the dictionary can still be changed ("bruh"→"brush",
-  "ramen"→"ramon"). Undo once and it stops. Words you keep typing are learned.
+- **Slang and names** missing from the dictionary can still be changed ("ramen"→"ramon").
+  A short slang list (imma, tryna, finna, ngl, bruh…) is left alone. Undo once and it stops. Words you keep typing are learned.
 - Context is only the previous word.
